@@ -333,6 +333,72 @@ export function projectReducer(state: ProjectState, action: ProjectAction): Proj
     case "SET_OUTPUT_PATHS":
       return { ...state, outputPaths: action.paths };
 
+    case "START_RUN":
+    case "SET_RUN_STAGE":
+    case "SET_INVENTORY":
+    case "SET_FINDINGS":
+    case "SET_SQL_FINDINGS":
+    case "SET_SAVE_FINDINGS":
+    case "FINISH_RUN":
+    case "CANCEL_RUN":
+      return runReducer(state, action);
+
+    case "SET_RULES":
+      return {
+        ...state,
+        rules: buildRuleIndex(action.entries),
+        ruleErrors: [...action.ruleErrors],
+        rulesError: null,
+      };
+
+    case "SET_RULES_ERROR":
+      return { ...state, rulesError: action.message };
+
+    case "SET_CODEPAGE":
+      return {
+        ...state,
+        codepageOverrides: { ...state.codepageOverrides, [action.path]: action.charset },
+      };
+
+    case "RULES_WRITTEN":
+      return { ...state, runId: state.runId + 1, rulesChangedAfterRun: true };
+
+    case "LOG":
+      return { ...state, runLog: appendLog(state.runLog, action.text, action.failed === true) };
+
+    case "CLEAR_LOG":
+      return { ...state, runLog: [] };
+
+    case "SOURCE_SAVED":
+    case "STRUCTURE_SCANNED":
+      return structureReducer(state, action);
+
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
+}
+
+/** The actions a run of the engine dispatches. */
+type RunAction = Extract<
+  ProjectAction,
+  {
+    type:
+      | "START_RUN"
+      | "SET_RUN_STAGE"
+      | "SET_INVENTORY"
+      | "SET_FINDINGS"
+      | "SET_SQL_FINDINGS"
+      | "SET_SAVE_FINDINGS"
+      | "FINISH_RUN"
+      | "CANCEL_RUN";
+  }
+>;
+
+/** The state a run of the engine moves: its stage, what it read and how it ended. */
+function runReducer(state: ProjectState, action: RunAction): ProjectState {
+  switch (action.type) {
     case "START_RUN": {
       // The findings are discarded, so one stage's result cannot be read beside an older run's. The
       // inventory stays: the tree keeps naming the same folder, and a run cancelled during the scan
@@ -412,26 +478,26 @@ export function projectReducer(state: ProjectState, action: ProjectAction): Proj
       // read again after the next write's scan or the next analysis.
       return { ...state, mode: "results" };
 
-    case "SET_RULES":
-      return {
-        ...state,
-        rules: buildRuleIndex(action.entries),
-        ruleErrors: [...action.ruleErrors],
-        rulesError: null,
-      };
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
+}
 
-    case "SET_RULES_ERROR":
-      return { ...state, rulesError: action.message };
+/** The actions a write and the scan after it dispatch. */
+type StructureAction = Extract<
+  ProjectAction,
+  {
+    type:
+      | "SOURCE_SAVED"
+      | "STRUCTURE_SCANNED";
+  }
+>;
 
-    case "SET_CODEPAGE":
-      return {
-        ...state,
-        codepageOverrides: { ...state.codepageOverrides, [action.path]: action.charset },
-      };
-
-    case "RULES_WRITTEN":
-      return { ...state, runId: state.runId + 1, rulesChangedAfterRun: true };
-
+/** The structure the project file holds against the files: what was written, and what a scan read. */
+function structureReducer(state: ProjectState, action: StructureAction): ProjectState {
+  switch (action.type) {
     case "SOURCE_SAVED":
       return {
         ...state,
@@ -455,12 +521,6 @@ export function projectReducer(state: ProjectState, action: ProjectAction): Proj
         structureStale:
           action.ok && state.staleWrites === action.writes ? [] : state.structureStale,
       };
-
-    case "LOG":
-      return { ...state, runLog: appendLog(state.runLog, action.text, action.failed === true) };
-
-    case "CLEAR_LOG":
-      return { ...state, runLog: [] };
 
     default: {
       const exhaustive: never = action;

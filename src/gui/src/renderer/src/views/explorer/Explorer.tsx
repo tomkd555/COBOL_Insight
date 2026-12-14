@@ -177,77 +177,7 @@ export function Explorer({ onOpenAsset }: ExplorerProps): ReactElement {
       [focusedPath, selectedPath].find((path) => rows.some((row) => row.path === path)) ??
       rows[0].path;
     return (
-      <div
-        ref={treeRef}
-        role="tree"
-        aria-label={text.explorer.tree}
-        className="ci-tree"
-        onKeyDown={onKeyDown}
-        data-testid="asset-tree"
-      >
-        {rows.map((row) => (
-          <div
-            key={`${row.kind}:${row.path}`}
-            role="treeitem"
-            aria-level={row.depth + 1}
-            aria-expanded={row.kind === "folder" ? row.expanded : undefined}
-            // The selected row is what the run command analyses, so it is the row that is marked.
-            // Until anything is selected the open asset is, as it was before the tree had one.
-            aria-selected={selectedPath === row.path}
-            tabIndex={row.path === tabStop ? 0 : -1}
-            className={`ci-tree__row ci-tree__row--${row.kind}`}
-            // One inset down the whole column: a root row starts where the toolbar and the filters
-            // above it start (12px, styles/lists.css), and each level indents by 12 from there.
-            style={{ paddingInlineStart: `${row.depth * 12 + 12}px` }}
-            onClick={() => {
-              setFocusedPath(row.path);
-              select(row);
-              activate(row);
-            }}
-            onFocus={() => setFocusedPath(row.path)}
-            data-testid={`tree-${row.path}`}
-          >
-            <span
-              className={`codicon ${
-                row.kind === "folder"
-                  ? row.expanded
-                    ? "codicon-chevron-down"
-                    : "codicon-chevron-right"
-                  : "codicon-file"
-              }`}
-              aria-hidden="true"
-            />
-            <span className="ci-tree__name" title={row.name}>
-              {row.name}
-            </span>
-            {/* The kind is the glyph alone: its name repeats the extension the row already shows,
-                and the codepage is in the status bar once the asset is open. */}
-            {row.type !== null ? (
-              <span
-                className={`ci-badge ci-badge--${row.type}`}
-                title={text.assetType[row.type]}
-              >
-                <span className={`codicon codicon-${badgeIcon(row.type)}`} aria-hidden="true" />
-                <span className="ci-visually-hidden">{text.assetType[row.type]}</span>
-              </span>
-            ) : null}
-            {row.item !== null && row.item.codepage === null ? (
-              <span className="ci-badge ci-badge--warn" title={text.explorer.codepageUnknown}>
-                <span className="codicon codicon-question" aria-hidden="true" />
-                <span className="ci-visually-hidden">{text.explorer.codepageUnknown}</span>
-              </span>
-            ) : null}
-            {row.findingCount > 0 ? (
-              <span
-                className="ci-badge ci-badge--count"
-                aria-label={text.explorer.findingCount(row.findingCount)}
-              >
-                {row.findingCount}
-              </span>
-            ) : null}
-          </div>
-        ))}
-      </div>
+      <ExplorerTree treeRef={treeRef} onKeyDown={onKeyDown} rows={rows} selectedPath={selectedPath} tabStop={tabStop} setFocusedPath={setFocusedPath} select={select} activate={activate} />
     );
   })();
 
@@ -271,34 +201,146 @@ export function Explorer({ onOpenAsset }: ExplorerProps): ReactElement {
           {text.import.open}
         </button>
       </div>
-      <div className="ci-explorer__filters">
-        <input
-          type="search"
-          className="ci-input"
-          placeholder={text.explorer.search}
-          aria-label={text.explorer.searchLabel}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          data-testid="explorer-search"
-        />
-        <select
-          className="ci-select"
-          aria-label={text.explorer.typeLabel}
-          value={typeFilter}
-          onChange={(event) => setTypeFilter(event.target.value as AssetTypeFilter)}
-          data-testid="explorer-type-filter"
-        >
-          {ASSET_TYPE_FILTERS.map((filter) => (
-            <option key={filter} value={filter}>
-              {filterLabel(filter)}
-            </option>
-          ))}
-        </select>
-      </div>
+      <ExplorerFilters search={search} setSearch={setSearch} typeFilter={typeFilter} setTypeFilter={setTypeFilter} />
       {body}
       {importing ? (
         <ImportDialog inputDir={project.inputDir} onClose={() => setImporting(false)} />
       ) : null}
+    </div>
+  );
+}
+
+/** The explorer's filters: the name filter and the asset kind. */
+function ExplorerFilters({
+  search,
+  setSearch,
+  typeFilter,
+  setTypeFilter,
+}: {
+  search: string;
+  setSearch: React.Dispatch<React.SetStateAction<string>>;
+  typeFilter: AssetTypeFilter;
+  setTypeFilter: React.Dispatch<React.SetStateAction<AssetTypeFilter>>;
+}): ReactElement {
+  return (
+    <div className="ci-explorer__filters">
+      <input
+        type="search"
+        className="ci-input"
+        placeholder={text.explorer.search}
+        aria-label={text.explorer.searchLabel}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        data-testid="explorer-search"
+      />
+      <select
+        className="ci-select"
+        aria-label={text.explorer.typeLabel}
+        value={typeFilter}
+        onChange={(event) => setTypeFilter(event.target.value as AssetTypeFilter)}
+        data-testid="explorer-type-filter"
+      >
+        {ASSET_TYPE_FILTERS.map((filter) => (
+          <option key={filter} value={filter}>
+            {filterLabel(filter)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The asset tree, one row per folder or asset, with the keyboard moving the focus. */
+function ExplorerTree({
+  treeRef,
+  onKeyDown,
+  rows,
+  selectedPath,
+  tabStop,
+  setFocusedPath,
+  select,
+  activate,
+}: {
+  treeRef: React.RefObject<HTMLDivElement | null>;
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  rows: TreeRow[];
+  selectedPath: string | null;
+  tabStop: string;
+  setFocusedPath: React.Dispatch<React.SetStateAction<string | null>>;
+  select: (row: TreeRow) => void;
+  activate: (row: TreeRow) => void;
+}): ReactElement {
+  return (
+    <div
+      ref={treeRef}
+      role="tree"
+      aria-label={text.explorer.tree}
+      className="ci-tree"
+      onKeyDown={onKeyDown}
+      data-testid="asset-tree"
+    >
+      {rows.map((row) => (
+        <div
+          key={`${row.kind}:${row.path}`}
+          role="treeitem"
+          aria-level={row.depth + 1}
+          aria-expanded={row.kind === "folder" ? row.expanded : undefined}
+          // The selected row is what the run command analyses, so it is the row that is marked.
+          // Until anything is selected the open asset is, as it was before the tree had one.
+          aria-selected={selectedPath === row.path}
+          tabIndex={row.path === tabStop ? 0 : -1}
+          className={`ci-tree__row ci-tree__row--${row.kind}`}
+          // One inset down the whole column: a root row starts where the toolbar and the filters
+          // above it start (12px, styles/lists.css), and each level indents by 12 from there.
+          style={{ paddingInlineStart: `${row.depth * 12 + 12}px` }}
+          onClick={() => {
+            setFocusedPath(row.path);
+            select(row);
+            activate(row);
+          }}
+          onFocus={() => setFocusedPath(row.path)}
+          data-testid={`tree-${row.path}`}
+        >
+          <span
+            className={`codicon ${
+              row.kind === "folder"
+                ? row.expanded
+                  ? "codicon-chevron-down"
+                  : "codicon-chevron-right"
+                : "codicon-file"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="ci-tree__name" title={row.name}>
+            {row.name}
+          </span>
+          {/* The kind is the glyph alone: its name repeats the extension the row already shows,
+              and the codepage is in the status bar once the asset is open. */}
+          {row.type !== null ? (
+            <span
+              className={`ci-badge ci-badge--${row.type}`}
+              title={text.assetType[row.type]}
+            >
+              <span className={`codicon codicon-${badgeIcon(row.type)}`} aria-hidden="true" />
+              <span className="ci-visually-hidden">{text.assetType[row.type]}</span>
+            </span>
+          ) : null}
+          {row.item !== null && row.item.codepage === null ? (
+            <span className="ci-badge ci-badge--warn" title={text.explorer.codepageUnknown}>
+              <span className="codicon codicon-question" aria-hidden="true" />
+              <span className="ci-visually-hidden">{text.explorer.codepageUnknown}</span>
+            </span>
+          ) : null}
+          {row.findingCount > 0 ? (
+            <span
+              className="ci-badge ci-badge--count"
+              aria-label={text.explorer.findingCount(row.findingCount)}
+            >
+              {row.findingCount}
+            </span>
+          ) : null}
+        </div>
+      ))}
     </div>
   );
 }

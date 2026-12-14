@@ -81,7 +81,7 @@ public final class PythonProcedureDialect implements ProcedureDialect {
     @Override
     public String rawCondition(String cobolConditionText) {
         List<String> tokens =
-                foldPostfixConditions(OperandParser.tokenizeCondition(cobolConditionText));
+                foldPostfixConditions(OperandTokens.tokenizeCondition(cobolConditionText));
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < tokens.size(); i++) {
             String token = tokens.get(i);

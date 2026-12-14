@@ -1,138 +1,38 @@
-// aislop-ignore-next-line ai-slop/narrative-comment -- module header states design constraints and a known limitation
-/**
- * The structure of one fixed-format COBOL source, read from its text (pure, independent of React and
- * of Monaco).
- *
- * The editor needs the divisions, sections and paragraphs, the ranges that fold, and the places a
- * section or paragraph is referred to, and it needs them for the text as it stands while it is being
- * edited. The engine's own structure is as of the last scan, so this module reads the lines itself.
- * It reads what the layout of fixed format shows: a header starts in area A, a statement block runs
- * from its verb to its END- terminator, a period ends every open block.
- *
- * ponytail: one program per file. A nested program's sections and paragraphs are listed in line
- * order with the outer program's and a name is looked up file-wide; scope the lookup by program if
- * nested programs with clashing names ever turn up.
- */
-
 import { RESERVED_WORDS } from "../vendor/monarch";
-import { FIXED_OFFSETS, SEQUENCE_COLUMNS } from "./columns";
+import { FIXED_OFFSETS } from "./columns";
+import type {
+  OutlineKind,
+  FoldRange,
+  CobolOutline,
+  AreaOffsets,
+  OpenNode,
+  Candidate,
+  Block,
+} from "./cobolOutlineTypes";
+import {
+  DIVISION_HEADER,
+  NEVER_A_NAME,
+  DIVISION_NAMES,
+  BLOCK_VERBS,
+  INLINE_PERFORM,
+  THRU_WORDS,
+  TOKEN,
+  ASCII_ONLY,
+} from "./cobolWords";
+import { outlineRefs } from "./outlineRefs";
 
-/**
- * A division header in fixed format: the sequence area, a blank indicator, then a word that starts
- * in area A, followed by DIVISION.
- */
-const DIVISION_HEADER = new RegExp(
-  `^.{${SEQUENCE_COLUMNS}}[ ]\\s{0,${FIXED_OFFSETS[2] - FIXED_OFFSETS[1] - 1}}\\S+\\s+DIVISION\\b`,
-  "i",
-);
-
-export type OutlineKind = "division" | "section" | "paragraph" | "declaratives";
-
-export interface OutlineNode {
-  /** What identifies the node across edits: its name, with the section's in front for a paragraph. */
-  readonly key: string;
-  readonly kind: OutlineKind;
-  readonly name: string;
-  /** The section a paragraph belongs to, or null. */
-  readonly section: string | null;
-  /** How deep the node sits in the outline, 0 for a division. */
-  readonly depth: number;
-  /** One-based, both ends included. */
-  readonly startLine: number;
-  readonly endLine: number;
-  /** Whether a PERFORM or GO TO can name it: a section or paragraph of the procedure division. */
-  readonly procedure: boolean;
-}
-
-/** A range that folds, in one-based lines. The first line stays in view. */
-export interface FoldRange {
-  readonly start: number;
-  readonly end: number;
-  readonly comment: boolean;
-}
-
-/**
- * One place the text names a section or paragraph, in Monaco's one-based columns. `endColumn` is the
- * column just past the name, and it counts as part of the reference (resolveAt): a press with the
- * caret right after the name still names it.
- */
-export interface OutlineRef {
-  readonly line: number;
-  readonly startColumn: number;
-  readonly endColumn: number;
-  /** The key of the node it names. */
-  readonly key: string;
-}
-
-export interface CobolOutline {
-  /** In source order. */
-  readonly nodes: readonly OutlineNode[];
-  readonly folds: readonly FoldRange[];
-  readonly refs: readonly OutlineRef[];
-  readonly byKey: ReadonlyMap<string, OutlineNode>;
-  /** The key of where execution starts, or null when the text holds no procedure. */
-  readonly defaultRoot: string | null;
-}
-
-/** Character offsets of the indicator, area A, area B and the identification area; -1 when out of reach. */
-export type AreaOffsets = readonly [number, number, number, number];
+export type {
+  OutlineKind,
+  OutlineNode,
+  FoldRange,
+  OutlineRef,
+  CobolOutline,
+  AreaOffsets,
+} from "./cobolOutlineTypes";
 
 /** The key of a node: its name, with the section's in front for a paragraph of a section. */
 export function outlineKey(name: string, section: string | null): string {
   return section === null ? name : `${section}/${name}`;
-}
-
-/** Words that end a sentence's first word without naming a paragraph, beyond what the grammar reserves. */
-const NEVER_A_NAME = new Set(["EJECT", "SKIP1", "SKIP2", "SKIP3", "TITLE", "RUN", "USE", "ID"]);
-
-const DIVISION_NAMES = new Set(["IDENTIFICATION", "ID", "ENVIRONMENT", "DATA", "PROCEDURE"]);
-
-/** Verbs whose statement an END- terminator can close. */
-const BLOCK_VERBS = new Set([
-  "IF", "EVALUATE", "READ", "WRITE", "REWRITE", "DELETE", "START", "RETURN", "SEARCH", "CALL",
-  "COMPUTE", "ADD", "SUBTRACT", "MULTIPLY", "DIVIDE", "STRING", "UNSTRING", "INVOKE", "XML", "JSON",
-  "EXEC",
-]);
-
-/** The words that follow PERFORM where its statements are written in line. */
-const INLINE_PERFORM = new Set(["UNTIL", "VARYING", "WITH", "TEST"]);
-/** The two spellings of the word that names the end of a PERFORM range. */
-const THRU_WORDS = new Set(["THRU", "THROUGH"]);
-
-// Same word characters as the grammar (vendor/monarch WORD), with a leading digit allowed: a
-// paragraph is commonly named 1000-INIT.
-const WIDE = "\\u00c0-\\u2fff\\u3001-\\uffef";
-const TOKEN = new RegExp(
-  `'(?:[^']|'')*'?|"(?:[^"]|"")*"?|\\*>.*|[A-Za-z0-9${WIDE}][A-Za-z0-9${WIDE}-]*|\\.(?=\\s|$)`,
-  "g",
-);
-
-// Only a line holding a character outside ASCII needs its offsets worked out.
-// eslint-disable-next-line no-control-regex
-const ASCII_ONLY = /^[\x00-\x7f]*$/;
-
-interface OpenNode {
-  key: string;
-  kind: OutlineKind;
-  name: string;
-  section: string | null;
-  depth: number;
-  startLine: number;
-  endLine: number;
-  procedure: boolean;
-}
-
-interface Candidate {
-  readonly line: number;
-  readonly start: number;
-  readonly name: string;
-  readonly section: string | null;
-  qualifier: string | null;
-}
-
-interface Block {
-  readonly verb: string;
-  readonly line: number;
 }
 
 /**
@@ -496,42 +396,7 @@ export function scanCobol(
     }
   }
 
-  // ---- references: resolved once every definition is known, so a forward reference counts
-  const byKey = new Map<string, OutlineNode>();
-  const byName = new Map<string, OutlineNode[]>();
-  for (const node of nodes) {
-    if (!byKey.has(node.key)) {
-      byKey.set(node.key, node);
-    }
-    if (node.procedure) {
-      const named = byName.get(node.name);
-      if (named === undefined) {
-        byName.set(node.name, [node]);
-      } else {
-        named.push(node);
-      }
-    }
-  }
-  const refs: OutlineRef[] = [];
-  for (const candidate of candidates) {
-    const named = byName.get(candidate.name);
-    if (named === undefined) {
-      continue;
-    }
-    const target =
-      (candidate.qualifier === null
-        ? undefined
-        : named.find((node) => node.section === candidate.qualifier)) ??
-      named.find((node) => node.kind === "paragraph" && node.section === candidate.section) ??
-      (named[0] as OutlineNode);
-    refs.push({
-      line: candidate.line,
-      startColumn: candidate.start + 1,
-      endColumn: candidate.start + candidate.name.length + 1,
-      key: target.key,
-    });
-  }
-
+  const { byKey, refs } = outlineRefs(nodes, candidates);
   return { nodes, folds, refs, byKey, defaultRoot: rootKey };
 }
 

@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { text } from "../../i18n/text";
-import { artifactItems, useProject } from "../../state/projectStore";
-import { useSettings } from "../../state/settingsStore";
 import {
+  type WorkbenchAction,
   graphTab,
   ruleTab,
   settingsTab,
   useWorkbenchDispatch,
 } from "../../state/workbenchStore";
+import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { text } from "../../i18n/text";
+import { artifactItems, useProject } from "../../state/projectStore";
+import { useSettings } from "../../state/settingsStore";
 import {
   filterFindings,
   hiddenByThreshold,
@@ -250,45 +251,7 @@ export function Problems({ onOpenAsset, onShowFix, onRunAll }: ProblemsProps): R
 
   return (
     <div className="ci-problems">
-      <div className="ci-problems__filters">
-        <div className="ci-problems__filter">
-          <input
-            type="search"
-            placeholder={text.problems.search}
-            aria-label={text.problems.searchLabel}
-            value={filter.text}
-            onChange={(event) => update({ text: event.target.value })}
-            data-testid="problems-search"
-          />
-          <div
-            className="ci-chips"
-            role="group"
-            aria-label={text.problems.columnSeverity}
-          >
-            {SEVERITIES.map((severity: Severity) => (
-              <button
-                key={severity}
-                type="button"
-                className={`ci-chip ci-chip--${severity}${filter.severity[severity] ? " ci-chip--on" : ""}`}
-                aria-pressed={filter.severity[severity]}
-                onClick={() =>
-                  update({
-                    severity: {
-                      ...filter.severity,
-                      [severity]: !filter.severity[severity],
-                    },
-                  })
-                }
-                data-testid={`severity-chip-${severity}`}
-              >
-                {/* The rows show the glyph alone, so the chip is where the glyph meets its word. */}
-                <span className={`codicon codicon-${SEVERITY_ICON[severity]}`} aria-hidden="true" />
-                {text.severity[severity]}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      <ProblemFilters filter={filter} update={update} />
 
       {project.rulesChangedAfterRun ? (
         <p className="ci-problems__note ci-problems__note--stale">
@@ -325,103 +288,178 @@ export function Problems({ onOpenAsset, onShowFix, onRunAll }: ProblemsProps): R
           {merged.length === 0 ? text.problems.clean : text.problems.noMatch}
         </p>
       ) : (
-        <div className="ci-problems__body">
-          <div className="ci-problems__list">
-            <table className="ci-problems__table">
-              <caption className="ci-visually-hidden">
-                {text.problems.title}
-              </caption>
-              <thead>
-                <tr>
-                  {sortHead("severity", text.problems.columnSeverity)}
-                  {sortHead("rule", text.problems.columnRule)}
-                  <th scope="col">{text.problems.columnMessage}</th>
-                  {sortHead("file", text.problems.columnFile)}
-                  <th scope="col">{text.problems.columnLine}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr
-                    key={row.key}
-                    className={`ci-problems__row${row.key === selectedKey ? " ci-problems__row--selected" : ""}`}
-                    tabIndex={0}
-                    aria-selected={row.key === selectedKey}
-                    onClick={() => choose(row)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        choose(row);
-                      }
-                    }}
-                    data-testid={`finding-${row.key}`}
-                  >
-                    <td>
-                      <span
-                        className={`ci-severity ci-severity--${row.severity}`}
-                        title={text.severity[row.severity]}
-                      >
-                        <span
-                          className={`codicon codicon-${SEVERITY_ICON[row.severity]}`}
-                          aria-hidden="true"
-                        />
-                        <span className="ci-visually-hidden">
-                          {text.severity[row.severity]}
-                        </span>
-                      </span>
-                    </td>
-                    <td className="ci-problems__rule" title={`${row.finding.ruleId} ${row.ruleName}`}>
-                      {row.finding.ruleId}
-                    </td>
-                    <td className="ci-problems__message" title={row.finding.message}>
-                      {row.finding.message}
-                    </td>
-                    <td className="ci-problems__file">
-                      {/* The path is cut from its head (styles/lists.css), so the file name stays. */}
-                      <span className="ci-problems__file-path" title={row.finding.file}>
-                        <bdi>{row.finding.file}</bdi>
-                      </span>
-                      <button
-                        type="button"
-                        className="ci-problems__graph"
-                        aria-label={text.problems.openInGraph(row.finding.file)}
-                        title={text.problems.openInGraph(row.finding.file)}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          dispatch({
-                            type: "OPEN_TAB",
-                            tab: graphTab(
-                              text.graph.title,
-                              programNameOf(row.finding.file),
-                            ),
-                          });
-                        }}
-                        data-testid={`finding-graph-${row.key}`}
-                      >
-                        <span
-                          className="codicon codicon-type-hierarchy"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </td>
-                    <td className="ci-problems__line">
-                      {row.finding.startLine}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {/* Until a row is chosen the list has the panel's whole width. */}
-          {selected === null ? null : (
-            <Detail
-              row={selected}
-              onOpenAsset={onOpenAsset}
-              onShowFix={onShowFix}
-            />
-          )}
-        </div>
+        <ProblemsTable sortHead={sortHead} rows={rows} selectedKey={selectedKey} choose={choose} dispatch={dispatch} selected={selected} onOpenAsset={onOpenAsset} onShowFix={onShowFix} />
       )}
+    </div>
+  );
+}
+
+/** The findings as a table, sortable by its column heads, with the detail of the selected one. */
+function ProblemsTable({
+  sortHead,
+  rows,
+  selectedKey,
+  choose,
+  dispatch,
+  selected,
+  onOpenAsset,
+  onShowFix,
+}: {
+  sortHead: (sort: FindingSort, label: ReactNode) => ReactElement;
+  rows: FindingRow[];
+  selectedKey: string | null;
+  choose: (row: FindingRow) => void;
+  dispatch: React.Dispatch<WorkbenchAction>;
+  selected: FindingRow | null;
+  onOpenAsset: (path: string, line: number | null) => void;
+  onShowFix: ((path: string) => void) | undefined;
+}): ReactElement {
+  return (
+    <div className="ci-problems__body">
+      <div className="ci-problems__list">
+        <table className="ci-problems__table">
+          <caption className="ci-visually-hidden">
+            {text.problems.title}
+          </caption>
+          <thead>
+            <tr>
+              {sortHead("severity", text.problems.columnSeverity)}
+              {sortHead("rule", text.problems.columnRule)}
+              <th scope="col">{text.problems.columnMessage}</th>
+              {sortHead("file", text.problems.columnFile)}
+              <th scope="col">{text.problems.columnLine}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.key}
+                className={`ci-problems__row${row.key === selectedKey ? " ci-problems__row--selected" : ""}`}
+                tabIndex={0}
+                aria-selected={row.key === selectedKey}
+                onClick={() => choose(row)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    choose(row);
+                  }
+                }}
+                data-testid={`finding-${row.key}`}
+              >
+                <td>
+                  <span
+                    className={`ci-severity ci-severity--${row.severity}`}
+                    title={text.severity[row.severity]}
+                  >
+                    <span
+                      className={`codicon codicon-${SEVERITY_ICON[row.severity]}`}
+                      aria-hidden="true"
+                    />
+                    <span className="ci-visually-hidden">
+                      {text.severity[row.severity]}
+                    </span>
+                  </span>
+                </td>
+                <td className="ci-problems__rule" title={`${row.finding.ruleId} ${row.ruleName}`}>
+                  {row.finding.ruleId}
+                </td>
+                <td className="ci-problems__message" title={row.finding.message}>
+                  {row.finding.message}
+                </td>
+                <td className="ci-problems__file">
+                  {/* The path is cut from its head (styles/lists.css), so the file name stays. */}
+                  <span className="ci-problems__file-path" title={row.finding.file}>
+                    <bdi>{row.finding.file}</bdi>
+                  </span>
+                  <button
+                    type="button"
+                    className="ci-problems__graph"
+                    aria-label={text.problems.openInGraph(row.finding.file)}
+                    title={text.problems.openInGraph(row.finding.file)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      dispatch({
+                        type: "OPEN_TAB",
+                        tab: graphTab(
+                          text.graph.title,
+                          programNameOf(row.finding.file),
+                        ),
+                      });
+                    }}
+                    data-testid={`finding-graph-${row.key}`}
+                  >
+                    <span
+                      className="codicon codicon-type-hierarchy"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </td>
+                <td className="ci-problems__line">
+                  {row.finding.startLine}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {/* Until a row is chosen the list has the panel's whole width. */}
+      {selected === null ? null : (
+        <Detail
+          row={selected}
+          onOpenAsset={onOpenAsset}
+          onShowFix={onShowFix}
+        />
+      )}
+    </div>
+  );
+}
+
+function ProblemFilters({
+  filter,
+  update,
+}: {
+  filter: FindingFilter;
+  update: (patch: Partial<FindingFilter>) => void;
+}): ReactElement {
+  return (
+    <div className="ci-problems__filters">
+      <div className="ci-problems__filter">
+        <input
+          type="search"
+          placeholder={text.problems.search}
+          aria-label={text.problems.searchLabel}
+          value={filter.text}
+          onChange={(event) => update({ text: event.target.value })}
+          data-testid="problems-search"
+        />
+        <div
+          className="ci-chips"
+          role="group"
+          aria-label={text.problems.columnSeverity}
+        >
+          {SEVERITIES.map((severity: Severity) => (
+            <button
+              key={severity}
+              type="button"
+              className={`ci-chip ci-chip--${severity}${filter.severity[severity] ? " ci-chip--on" : ""}`}
+              aria-pressed={filter.severity[severity]}
+              onClick={() =>
+                update({
+                  severity: {
+                    ...filter.severity,
+                    [severity]: !filter.severity[severity],
+                  },
+                })
+              }
+              data-testid={`severity-chip-${severity}`}
+            >
+              {/* The rows show the glyph alone, so the chip is where the glyph meets its word. */}
+              <span className={`codicon codicon-${SEVERITY_ICON[severity]}`} aria-hidden="true" />
+              {text.severity[severity]}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

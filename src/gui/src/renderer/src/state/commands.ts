@@ -101,10 +101,14 @@ function activeTabDirty(workbench: WorkbenchState): boolean {
 
 /** Builds the command list for the current context. */
 export function buildCommands(context: CommandContext): Command[] {
-  const { project, workbench, workbenchDispatch } = context;
+  return [...runCommands(context), ...viewCommands(context), ...editorCommands(context)];
+}
+
+/** Opening a folder and running the engine. */
+function runCommands(context: CommandContext): Command[] {
+  const { project } = context;
   const running = (): boolean => project.mode === "running";
   const hasFolder = (): boolean => project.inputDir !== null;
-  const hasTabs = (): boolean => workbench.tabs.length > 0;
 
   return [
     {
@@ -135,6 +139,14 @@ export function buildCommands(context: CommandContext): Command[] {
       when: running,
       run: context.cancelAnalysis,
     },
+  ];
+}
+
+/** Showing the views and opening the tabs of the workbench. */
+function viewCommands(context: CommandContext): Command[] {
+  const { project, workbench, workbenchDispatch } = context;
+
+  return [
     {
       id: "view.toggleSideBar",
       title: text.command.toggleSideBar,
@@ -211,6 +223,15 @@ export function buildCommands(context: CommandContext): Command[] {
         }
       },
     },
+  ];
+}
+
+/** Closing, saving and stepping through the editor tabs. */
+function editorCommands(context: CommandContext): Command[] {
+  const { workbench, workbenchDispatch } = context;
+  const hasTabs = (): boolean => workbench.tabs.length > 0;
+
+  return [
     {
       id: "editor.closeTab",
       title: text.command.closeTab,

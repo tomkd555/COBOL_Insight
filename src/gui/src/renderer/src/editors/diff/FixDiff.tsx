@@ -1,9 +1,14 @@
+import {
+  type ProjectState,
+  engineBusy,
+  structureScanDue,
+  useProject,
+} from "../../state/projectStore";
 import { useEffect, useState, type ReactElement } from "react";
 import type { FixDiff as FixDiffData } from "../../../../shared/ipc";
 import { api, engineFailure, errorMessage } from "../../api";
 import { text } from "../../i18n/text";
 import { viewRun } from "../../state/engineGate";
-import { engineBusy, structureScanDue, useProject } from "../../state/projectStore";
 import { useSettings } from "../../state/settingsStore";
 import { artifactSubdir, fixOutDirOf, insideAssetFolder } from "../../model/artifactPaths";
 import { languageIdFor } from "../../vendor/monarch";
@@ -74,93 +79,7 @@ export function FixDiff({ path, onNotify }: FixDiffProps): ReactElement {
   const rulesFile = project.outputPaths?.rules;
   // The codepages the scan and the lint read the files in, so the proposal reads them the same way.
   const codepageOverrides = project.codepageOverrides;
-
-  // The preview is an engine run of its own, so it waits for a run in progress and for the scan that
-  // follows a save or an import; what is on screen stays until then.
-  const waiting = engineBusy(project);
-  useEffect(() => {
-    if (inputDir === null || previewDir === "") {
-      setLoad({ status: "empty" });
-      setPreviewWritten(0);
-      return;
-    }
-    if (waiting) {
-      return;
-    }
-    let cancelled = false;
-    setLoad({ status: "loading" });
-    setPreviewWritten(0);
-    // The writes are in the key beside the epoch: a save whose scan was stopped leaves the epoch
-    // where it was, and the preview built before that save shows the saved file as it no longer is.
-    const key = `${inputDir}|${project.runId}|${project.staleWrites}|${previewDir}|${rulesFile ?? ""}|${copybookPaths.join("|")}|${JSON.stringify(codepageOverrides)}`;
-    void (async () => {
-      let entry = preview;
-      if (entry === null || entry.key !== key) {
-        const written = viewRun(() =>
-          api().run({
-            subcommand: "fix",
-            request: {
-              inputDir,
-              copybookPaths: [...copybookPaths],
-              codepageOverrides,
-              rulesFile,
-              outDir: previewDir,
-            },
-          }),
-        ).then((result) => {
-          const crashed = engineFailure(result);
-          if (crashed !== null) {
-            throw new Error(crashed);
-          }
-          return writtenCount(result.summary);
-        });
-        const built = { key, written };
-        entry = built;
-        preview = built;
-        // After a run that failed the directory still holds the proposals of the run before it, and
-        // reading one would show it as this run's. The entry is dropped, so the next mount tries again.
-        written.catch(() => {
-          if (preview === built) {
-            preview = null;
-          }
-        });
-      }
-      try {
-        const count = await entry.written;
-        if (!cancelled) setPreviewWritten(count);
-      } catch (error: unknown) {
-        if (!cancelled) setLoad({ status: "error", message: errorMessage(error) });
-        return;
-      }
-      try {
-        const diff = await api().readFixDiff({
-          originalPath: joinPath(inputDir, path),
-          fixedPath: joinPath(previewDir, path),
-          relPath: path,
-        });
-        if (cancelled) return;
-        setLoad(
-          diff.originalText === diff.fixedText ? { status: "empty" } : { status: "ready", diff },
-        );
-      } catch {
-        // The engine writes out only the files it could fix, so an absent one means "no proposal".
-        if (!cancelled) setLoad({ status: "empty" });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    inputDir,
-    path,
-    previewDir,
-    copybookPaths,
-    rulesFile,
-    codepageOverrides,
-    project.runId,
-    project.staleWrites,
-    waiting,
-  ]);
+  const { waiting } = useFixPreview({ project, inputDir, previewDir, setLoad, setPreviewWritten, rulesFile, copybookPaths, codepageOverrides, path });
 
   // Until the scan after a save has read the files, a proposal on screen was built before the save.
   const beforeSave = structureScanDue(project) && load.status === "ready";
@@ -261,4 +180,115 @@ export function FixDiff({ path, onNotify }: FixDiffProps): ReactElement {
       ) : null}
     </div>
   );
+}
+
+/** Runs the fix preview for the asset once the engine is free, and reads the diff it wrote. */
+function useFixPreview({
+  project,
+  inputDir,
+  previewDir,
+  setLoad,
+  setPreviewWritten,
+  rulesFile,
+  copybookPaths,
+  codepageOverrides,
+  path,
+}: {
+  project: ProjectState;
+  inputDir: string | null;
+  previewDir: string;
+  setLoad: React.Dispatch<React.SetStateAction<Load>>;
+  setPreviewWritten: React.Dispatch<React.SetStateAction<number>>;
+  rulesFile: string | undefined;
+  copybookPaths: readonly string[];
+  codepageOverrides: Readonly<Record<string, string>>;
+  path: string;
+}): { waiting: boolean } {
+// The preview is an engine run of its own, so it waits for a run in progress and for the scan that
+// follows a save or an import; what is on screen stays until then.
+const waiting = engineBusy(project);
+useEffect(() => {
+  if (inputDir === null || previewDir === "") {
+    setLoad({ status: "empty" });
+    setPreviewWritten(0);
+    return;
+  }
+  if (waiting) {
+    return;
+  }
+  let cancelled = false;
+  setLoad({ status: "loading" });
+  setPreviewWritten(0);
+  // The writes are in the key beside the epoch: a save whose scan was stopped leaves the epoch
+  // where it was, and the preview built before that save shows the saved file as it no longer is.
+  const key = `${inputDir}|${project.runId}|${project.staleWrites}|${previewDir}|${rulesFile ?? ""}|${copybookPaths.join("|")}|${JSON.stringify(codepageOverrides)}`;
+  void (async () => {
+    let entry = preview;
+    if (entry === null || entry.key !== key) {
+      const written = viewRun(() =>
+        api().run({
+          subcommand: "fix",
+          request: {
+            inputDir,
+            copybookPaths: [...copybookPaths],
+            codepageOverrides,
+            rulesFile,
+            outDir: previewDir,
+          },
+        }),
+      ).then((result) => {
+        const crashed = engineFailure(result);
+        if (crashed !== null) {
+          throw new Error(crashed);
+        }
+        return writtenCount(result.summary);
+      });
+      const built = { key, written };
+      entry = built;
+      preview = built;
+      // After a run that failed the directory still holds the proposals of the run before it, and
+      // reading one would show it as this run's. The entry is dropped, so the next mount tries again.
+      written.catch(() => {
+        if (preview === built) {
+          preview = null;
+        }
+      });
+    }
+    try {
+      const count = await entry.written;
+      if (!cancelled) setPreviewWritten(count);
+    } catch (error: unknown) {
+      if (!cancelled) setLoad({ status: "error", message: errorMessage(error) });
+      return;
+    }
+    try {
+      const diff = await api().readFixDiff({
+        originalPath: joinPath(inputDir, path),
+        fixedPath: joinPath(previewDir, path),
+        relPath: path,
+      });
+      if (cancelled) return;
+      setLoad(
+        diff.originalText === diff.fixedText ? { status: "empty" } : { status: "ready", diff },
+      );
+    } catch {
+      // The engine writes out only the files it could fix, so an absent one means "no proposal".
+      if (!cancelled) setLoad({ status: "empty" });
+    }
+  })();
+  return () => {
+    cancelled = true;
+  };
+}, [
+  inputDir,
+  path,
+  previewDir,
+  copybookPaths,
+  rulesFile,
+  codepageOverrides,
+  project.runId,
+  project.staleWrites,
+  waiting,
+]);
+  return { waiting };
 }

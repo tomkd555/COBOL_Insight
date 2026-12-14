@@ -16,6 +16,16 @@ import jp.cobolinsight.core.source.SourcePosition;
 import jp.cobolinsight.frontend.jcl.JclStatements.Kind;
 import jp.cobolinsight.frontend.jcl.JclStatements.Statement;
 
+import static jp.cobolinsight.frontend.jcl.MarkerLines.blankSequence;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.containsWord;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.flagLinesOf;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.replaceWords;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.sequenceNumbered;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.dataLinesOf;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.blankFlag;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.literalAfter;
+import static jp.cobolinsight.frontend.jcl.MarkerLines.uppercased;
+
 /**
  * The pre-pass that puts one JCL source into the shape the lexer reads, without changing the
  * length of any line, so every column stays where the author wrote it.
@@ -68,11 +78,11 @@ final class SchedulerMarkers {
     private static final int MAX_DIRECTIVE_LENGTH = 40;
 
     /** Columns 73 to 80, as character indices, where a filed source carries its line number. */
-    private static final int SEQUENCE_FROM = 72;
-    private static final int SEQUENCE_TO = 80;
+    static final int SEQUENCE_FROM = 72;
+    static final int SEQUENCE_TO = 80;
 
     /** Column 72, as a character index: the continuation flag, never a character of the operand. */
-    private static final int FLAG_COLUMN = 71;
+    static final int FLAG_COLUMN = 71;
 
     /** The longest symbol name JCL allows, which is what a placeholder has to fit into. */
     private static final int MAX_SYMBOL_NAME = 8;
@@ -239,99 +249,6 @@ final class SchedulerMarkers {
         return text.substring(0, end) + "…";
     }
 
-    private static Set<Integer> dataLinesOf(List<Statement> statements) {
-        Set<Integer> lines = new LinkedHashSet<>();
-        for (Statement statement : statements) {
-            if (statement.kind() == Kind.DATA) {
-                for (int line = statement.line(); line <= statement.endLine(); line++) {
-                    lines.add(line);
-                }
-            }
-        }
-        return lines;
-    }
-
-    /**
-     * Whether every statement long enough to reach column 73 carries digits there. One that does
-     * not means the columns hold operand text, and blanking them would lose it. A comment line
-     * has no vote, because a banner ruled out to column 80 says nothing about how the file was
-     * filed; its own columns 73-80 are blanked all the same once the vote has passed.
-     */
-    private static boolean sequenceNumbered(String[] lines, Set<Integer> dataLines) {
-        boolean any = false;
-        for (int i = 0; i < lines.length; i++) {
-            String body = lines[i].endsWith("\r")
-                    ? lines[i].substring(0, lines[i].length() - 1) : lines[i];
-            if (dataLines.contains(i + 1) || !body.startsWith("//")
-                    || body.startsWith("//*") || body.length() <= SEQUENCE_FROM) {
-                continue;
-            }
-            String columns = body.substring(SEQUENCE_FROM, Math.min(SEQUENCE_TO, body.length()));
-            if (!columns.chars().allMatch(Character::isDigit)) {
-                return false;
-            }
-            any = true;
-        }
-        return any;
-    }
-
-    private static String blankSequence(String body) {
-        int to = Math.min(SEQUENCE_TO, body.length());
-        return body.substring(0, SEQUENCE_FROM) + " ".repeat(to - SEQUENCE_FROM)
-                + body.substring(to);
-    }
-
-    /**
-     * The lines whose column 72 carries the continuation flag: every line of a statement but its
-     * last, comment lines excepted. The operand field ends at column 71, so whatever stands in
-     * column 72 there says the statement carries on and is no character of the value — a reader
-     * who ran the two lines together would read the flag as text.
-     */
-    private static Set<Integer> flagLinesOf(List<Statement> statements) {
-        Set<Integer> lines = new LinkedHashSet<>();
-        for (Statement statement : statements) {
-            if (!statement.isJclStatement()) {
-                continue;
-            }
-            for (int line = statement.line(); line < statement.endLine(); line++) {
-                lines.add(line);
-            }
-        }
-        return lines;
-    }
-
-    /** Column 72 blanked, which moves no other column. */
-    private static String blankFlag(String body) {
-        return body.substring(0, FLAG_COLUMN) + " " + body.substring(FLAG_COLUMN + 1);
-    }
-
-    /**
-     * Upper case outside apostrophes, which is the case JCL is read in. {@code literal} says
-     * whether a quoted string was still open when the line began, so a string continued onto this
-     * line keeps the case its author wrote.
-     */
-    private static String uppercased(String body, boolean literal) {
-        StringBuilder out = new StringBuilder(body.length());
-        boolean open = literal;
-        for (int i = 0; i < body.length(); i++) {
-            char c = body.charAt(i);
-            if (c == '\'') {
-                open = !open;
-            }
-            out.append(open && c != '\'' ? c : Character.toUpperCase(c));
-        }
-        return out.toString();
-    }
-
-    /** Whether a quoted string is still open after the line. */
-    private static boolean literalAfter(String body, boolean literal) {
-        boolean open = literal;
-        for (int i = 0; i < body.length(); i++) {
-            open ^= body.charAt(i) == '\'';
-        }
-        return open;
-    }
-
     /**
      * Puts a name the grammar accepts in place of a symbol written in the name field of a JOB,
      * EXEC or DD statement, which an ISPF skeleton does and no rule of the grammar reads.
@@ -454,52 +371,6 @@ final class SchedulerMarkers {
             }
         }
         return null;
-    }
-
-    /** Whether the name stands in the text on its own rather than inside a longer name. */
-    private static boolean containsWord(String text, String name) {
-        for (int at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
-            if (!isNameChar(text, at - 1) && !isNameChar(text, at + name.length())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Replaces the name where it stands on its own, and leaves every longer name alone. A stand-in
-     * that opens with an ampersand is a symbolic parameter, and JCL lets one follow a name
-     * character — {@code PREFIX.D&SYM} is an ordinary data set name — so only where such a
-     * stand-in ends is a boundary asked for.
-     */
-    private static String replaceWords(String text, String name, String value) {
-        int at = text.indexOf(name);
-        if (at < 0) {
-            return text;
-        }
-        boolean opensOnItsOwn = !name.startsWith("&");
-        StringBuilder out = new StringBuilder();
-        int copied = 0;
-        while (at >= 0) {
-            if ((!opensOnItsOwn || !isNameChar(text, at - 1))
-                    && !isNameChar(text, at + name.length())) {
-                out.append(text, copied, at).append(value);
-                copied = at + name.length();
-                at = text.indexOf(name, copied);
-            } else {
-                at = text.indexOf(name, at + 1);
-            }
-        }
-        return out.append(text, copied, text.length()).toString();
-    }
-
-    /** Whether the character at that offset may stand inside a JCL name. */
-    private static boolean isNameChar(String text, int at) {
-        if (at < 0 || at >= text.length()) {
-            return false;
-        }
-        char c = text.charAt(at);
-        return Character.isLetterOrDigit(c) || c == '@' || c == '#' || c == '$';
     }
 
     private static Finding directive(String path, int line, String body) {

@@ -3,32 +3,17 @@ package jp.cobolinsight.app.pipeline;
 import jp.cobolinsight.core.finding.Finding;
 import jp.cobolinsight.core.jcl.JclJobModel;
 import jp.cobolinsight.core.semantic.CobolSemanticModel;
-import jp.cobolinsight.core.source.AssetKind;
-import jp.cobolinsight.core.source.CopyExpansionEntry;
-import jp.cobolinsight.core.source.CopyInlineExpansion;
-import jp.cobolinsight.core.source.ExpandedCopyLine;
 import jp.cobolinsight.core.spi.CobolParser;
 import jp.cobolinsight.core.spi.JclParser;
 import jp.cobolinsight.core.spi.ParseOutcome;
 import jp.cobolinsight.core.sql.SqlRoutineDefinition;
 import jp.cobolinsight.core.sql.SqlStatementModel;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -36,7 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Stream;
+
+import static jp.cobolinsight.app.pipeline.CacheInputs.copybooksOf;
+import static jp.cobolinsight.app.pipeline.CacheInputs.describe;
+import static jp.cobolinsight.app.pipeline.CacheInputs.describeJars;
 
 /**
  * What parsing each asset gave on the last scan into a project file, kept in a file beside it so
@@ -77,7 +65,7 @@ import java.util.stream.Stream;
  */
 final class ParseCache {
 
-    private static final String FORMAT = "cobol-insight parse cache 2";
+    static final String FORMAT = "cobol-insight parse cache 2";
 
     /** The file beside the project file that holds the cache. */
     static Path fileOf(Path databaseFile) {
@@ -115,7 +103,7 @@ final class ParseCache {
      * encoded, or null for a result of this run not encoded yet; {@code checksum} is what
      * {@link #checksumOf} gave the entry when it was written, or null with the value.
      */
-    private static final class Entry {
+    static final class Entry {
         final String relPath;
         final String key;
         final List<String> dependencies;
@@ -154,35 +142,22 @@ final class ParseCache {
         return Paths.sha256(all);
     }
 
-    private final SourceSet set;
     private final Path file;
     private final String root;
     private final String engine;
+    private final CacheInputs inputs;
     /** The entries of the last scan of this folder, by relative path. */
     private final Map<String, Entry> stored = new HashMap<>();
     /** The entries of other folders scanned into the same project file, kept as they are. */
     private final Map<String, List<Entry>> otherRoots = new TreeMap<>();
     /** The entries this scan keeps, by relative path. */
     private final Map<String, Entry> kept = new TreeMap<>();
-    private final Map<String, SourceUnit> unitByPath = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-    /**
-     * The digests of what every program and every JCL file of this run is read against, memoised:
-     * they hold for one run of one {@link SourceSet}, whose search paths, options and walk stay
-     * as they are for the run.
-     */
-    private String cobolEnvironment;
-    private String jclEnvironment;
-    private List<String> allCopybooks;
-    private final Map<String, String> contentByPath = new HashMap<>();
 
     private ParseCache(SourceSet set, Path file) {
-        this.set = set;
         this.file = file;
         this.root = Paths.rootOf(set.root());
         this.engine = engineFingerprint();
-        for (SourceUnit unit : set.units()) {
-            unitByPath.put(Paths.normalisedKey(unit.absPath().toString()), unit);
-        }
+        this.inputs = new CacheInputs(set);
     }
 
     /** The cache of the project file this run writes, or null for a run that writes none. */
@@ -197,7 +172,7 @@ final class ParseCache {
 
     /** The parse of a program, as {@link CobolParser} would give it, or null to parse it afresh. */
     ParseOutcome<CobolSemanticModel> cobol(SourceUnit unit) {
-        CobolResult result = lookUp(unit, cobolKey(unit), CobolResult.class);
+        CobolResult result = lookUp(unit, inputs.cobolKey(unit), CobolResult.class);
         if (result == null || result.sql() == null) {
             return null;
         }
@@ -211,42 +186,12 @@ final class ParseCache {
      */
     void putCobol(SourceUnit unit, ParseOutcome<CobolSemanticModel> outcome) {
         if (outcome instanceof ParseOutcome.Failure<CobolSemanticModel> failure) {
-            keep(unit, cobolKey(unit), allCopybooks(),
+            keep(unit, inputs.cobolKey(unit), inputs.allCopybooks(),
                     new CobolResult(null, failure.finding(), List.of()));
             return;
         }
         CobolSemanticModel model = outcome.value().orElseThrow();
-        keep(unit, cobolKey(unit), copybooksOf(model), new CobolResult(model, null, null));
-    }
-
-    /** The files of the copybooks a program brought in, nested ones included, in name order. */
-    private static List<String> copybooksOf(CobolSemanticModel model) {
-        TreeSet<String> paths = new TreeSet<>();
-        for (CopyExpansionEntry expansion : model.copyExpansions()) {
-            paths.add(expansion.copybookPath());
-        }
-        for (CopyInlineExpansion expansion : model.copyInlineExpansions()) {
-            paths.add(expansion.copybookPath());
-            for (ExpandedCopyLine line : expansion.lines()) {
-                line.copybookPath().ifPresent(paths::add);
-            }
-        }
-        return List.copyOf(paths);
-    }
-
-    /** Every file under the copybook search paths a COPY can resolve to. */
-    private List<String> allCopybooks() {
-        if (allCopybooks == null) {
-            TreeSet<String> paths = new TreeSet<>();
-            for (Path directory : set.copybookSearchPaths()) {
-                TreeSet<String> names = names(directory);
-                for (String name : names == null ? List.<String>of() : names) {
-                    paths.add(directory.toAbsolutePath().normalize().resolve(name).toString());
-                }
-            }
-            allCopybooks = List.copyOf(paths);
-        }
-        return allCopybooks;
+        keep(unit, inputs.cobolKey(unit), copybooksOf(model), new CobolResult(model, null, null));
     }
 
     /** The SQL outcomes kept with a program's model, or null when they are still to be read. */
@@ -266,7 +211,7 @@ final class ParseCache {
 
     /** The parse of a JCL file, as {@link JclParser} would give it, or null to parse it afresh. */
     ParseOutcome<List<JclJobModel>> jcl(SourceUnit unit) {
-        JclResult result = lookUp(unit, jclKey(unit), JclResult.class);
+        JclResult result = lookUp(unit, inputs.jclKey(unit), JclResult.class);
         if (result == null) {
             return null;
         }
@@ -280,31 +225,31 @@ final class ParseCache {
      */
     void putJcl(SourceUnit unit, ParseOutcome<List<JclJobModel>> outcome) {
         if (outcome instanceof ParseOutcome.Failure<List<JclJobModel>> failure) {
-            keep(unit, jclKey(unit), List.of(), new JclResult(null, failure.finding()));
+            keep(unit, inputs.jclKey(unit), List.of(), new JclResult(null, failure.finding()));
             return;
         }
         List<JclJobModel> jobs = outcome.value().orElseThrow();
         TreeSet<String> members = new TreeSet<>();
         jobs.forEach(job -> members.addAll(job.members()));
-        keep(unit, jclKey(unit), List.copyOf(members), new JclResult(jobs, null));
+        keep(unit, inputs.jclKey(unit), List.copyOf(members), new JclResult(jobs, null));
     }
 
     /** The diagnostics of a member read on its own, which depend on its own text alone. */
     List<Finding> memberDiagnostics(SourceUnit unit) {
-        MemberResult result = lookUp(unit, ownKey(unit), MemberResult.class);
+        MemberResult result = lookUp(unit, inputs.ownKey(unit), MemberResult.class);
         return result == null ? null : result.diagnostics();
     }
 
     void putMemberDiagnostics(SourceUnit unit, List<Finding> diagnostics) {
-        keep(unit, ownKey(unit), List.of(), new MemberResult(List.copyOf(diagnostics)));
+        keep(unit, inputs.ownKey(unit), List.of(), new MemberResult(List.copyOf(diagnostics)));
     }
 
     ScriptResult script(SourceUnit unit) {
-        return lookUp(unit, ownKey(unit), ScriptResult.class);
+        return lookUp(unit, inputs.ownKey(unit), ScriptResult.class);
     }
 
     void putScript(SourceUnit unit, ScriptResult result) {
-        keep(unit, ownKey(unit), List.of(), result);
+        keep(unit, inputs.ownKey(unit), List.of(), result);
     }
 
     /**
@@ -314,7 +259,7 @@ final class ParseCache {
     private <T> T lookUp(SourceUnit unit, String key, Class<T> type) {
         Entry entry = stored.get(unit.relPath());
         if (entry == null || !entry.key.equals(key)
-                || !entry.dependencyDigest.equals(digestOf(entry.dependencies))
+                || !entry.dependencyDigest.equals(inputs.digestOf(entry.dependencies))
                 || !checksumOf(entry).equals(entry.checksum)) {
             return null;
         }
@@ -355,118 +300,7 @@ final class ParseCache {
 
     private void keep(SourceUnit unit, String key, List<String> dependencies, Object result) {
         kept.put(unit.relPath(), new Entry(unit.relPath(), key, dependencies,
-                digestOf(dependencies), null, result));
-    }
-
-    /** The asset's path, its bytes and the code page it is read in. */
-    private String ownKey(SourceUnit unit) {
-        return unit.absPath() + "|" + contentOf(unit);
-    }
-
-    private String cobolKey(SourceUnit unit) {
-        if (cobolEnvironment == null) {
-            StringBuilder environment = new StringBuilder();
-            for (Path directory : set.copybookSearchPaths()) {
-                environment.append(directory.toAbsolutePath().normalize()).append('{');
-                listing(directory, environment);
-                environment.append('}');
-            }
-            cobolEnvironment = Paths.sha256(environment.append(overrides())
-                    .toString().getBytes(StandardCharsets.UTF_8));
-        }
-        return ownKey(unit) + "|" + cobolEnvironment;
-    }
-
-    private String jclKey(SourceUnit unit) {
-        if (jclEnvironment == null) {
-            StringBuilder environment = new StringBuilder();
-            set.unitsOf(AssetKind.JCL).forEach(jcl -> environment.append(jcl.relPath()).append('\n'));
-            for (Path directory : set.options().procedureLibraryPaths()) {
-                environment.append(directory.toAbsolutePath().normalize()).append('{');
-                listing(directory, environment);
-                environment.append('}');
-            }
-            jclEnvironment = Paths.sha256(environment.append(overrides())
-                    .toString().getBytes(StandardCharsets.UTF_8));
-        }
-        return ownKey(unit) + "|" + jclEnvironment;
-    }
-
-    /**
-     * The paths of the regular files under one directory, relative to it and in name order. The
-     * content of a copybook stands in the dependencies of the programs that copy it.
-     */
-    private static void listing(Path directory, StringBuilder out) {
-        TreeSet<String> names = names(directory);
-        if (names == null) {
-            out.append("unreadable");
-            return;
-        }
-        for (String name : names) {
-            out.append(name).append('\n');
-        }
-    }
-
-    /**
-     * The paths of the regular files under a directory, subdirectories included, relative to it
-     * and in name order; null when it cannot be read.
-     */
-    private static TreeSet<String> names(Path directory) {
-        TreeSet<String> names = new TreeSet<>();
-        try (Stream<Path> entries = Files.walk(directory)) {
-            entries.filter(Files::isRegularFile)
-                    .forEach(entry -> names.add(directory.relativize(entry).toString()));
-        } catch (IOException | RuntimeException e) {
-            return null;
-        }
-        return names;
-    }
-
-
-    private String overrides() {
-        return new TreeMap<>(set.options().codepageOverrides()).toString();
-    }
-
-    /** The digest of the current content of the files a result read besides its own asset. */
-    private String digestOf(List<String> files) {
-        if (files.isEmpty()) {
-            return "";
-        }
-        StringBuilder text = new StringBuilder();
-        for (String path : files) {
-            // Many programs copy one copybook; its content is read once a run.
-            String content = contentByPath.computeIfAbsent(path, key -> {
-                try {
-                    return contentOf(Path.of(key));
-                } catch (InvalidPathException e) {
-                    return "-";
-                }
-            });
-            text.append(path).append('=').append(content).append('\n');
-        }
-        return Paths.sha256(text.toString().getBytes(StandardCharsets.UTF_8));
-    }
-
-    /**
-     * A file's content and the code page it would be read in: from the bytes of the walk for an
-     * asset of it, from the disk for any other file, and "-" for a file that cannot be read.
-     */
-    private String contentOf(Path path) {
-        SourceUnit unit = unitByPath.get(Paths.normalisedKey(path.toString()));
-        if (unit != null) {
-            return contentOf(unit);
-        }
-        try {
-            return Paths.sha256(Files.readAllBytes(path)) + ":"
-                    + set.options().codepageOverrides().get(path.getFileName().toString());
-        } catch (IOException | RuntimeException e) {
-            return "-";
-        }
-    }
-
-    private String contentOf(SourceUnit unit) {
-        byte[] bytes = set.bytes().get(unit.relPath());
-        return (bytes == null ? "-" : Paths.sha256(bytes)) + ":" + Decode.overrideOf(set, unit);
+                inputs.digestOf(dependencies), null, result));
     }
 
     private static String engineFingerprint() {
@@ -511,70 +345,15 @@ final class ParseCache {
         return Paths.sha256(text.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    private static void describeJars(Path directory, StringBuilder text) {
-        TreeSet<Path> jars = new TreeSet<>();
-        try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory, "*.jar")) {
-            entries.forEach(jars::add);
-        } catch (IOException | RuntimeException e) {
-            text.append(directory).append(" -\n");
-            return;
-        }
-        jars.forEach(jar -> describe(jar, text));
-    }
-
-    /** A file's path, size and time; for a directory, those of every file in it. */
-    private static void describe(Path path, StringBuilder text) {
-        try (Stream<Path> files = Files.walk(path)) {
-            for (Path file : files.filter(Files::isRegularFile).sorted().toList()) {
-                BasicFileAttributes attributes =
-                        Files.readAttributes(file, BasicFileAttributes.class);
-                text.append(file).append(' ').append(attributes.size()).append(' ')
-                        .append(attributes.lastModifiedTime().toMillis()).append('\n');
-            }
-        } catch (IOException | RuntimeException e) {
-            text.append(path).append(" -\n");
-        }
-    }
-
     private void load() {
         if (!Files.isRegularFile(file)) {
             return;
         }
         Map<String, Entry> ours = new HashMap<>();
         Map<String, List<Entry>> others = new LinkedHashMap<>();
-        try (InputStream stream = new BufferedInputStream(Files.newInputStream(file));
-                DataInputStream in = new DataInputStream(stream)) {
-            if (!FORMAT.equals(in.readUTF()) || !engine.equals(in.readUTF())) {
+        try {
+            if (!ParseCacheFile.read(file, engine, root, ours, others)) {
                 return;
-            }
-            int count = in.readInt();
-            for (int i = 0; i < count; i++) {
-                String entryRoot = in.readUTF();
-                String relPath = in.readUTF();
-                String key = in.readUTF();
-                // Counts and lengths come from the file, so nothing is sized from them ahead of
-                // the bytes that back them: a damaged count runs out of bytes and reads as empty.
-                int dependencyCount = in.readInt();
-                List<String> dependencies = new ArrayList<>();
-                for (int d = 0; d < dependencyCount; d++) {
-                    dependencies.add(in.readUTF());
-                }
-                String dependencyDigest = in.readUTF();
-                int length = in.readInt();
-                if (length < 0) {
-                    throw new IOException("a negative length");
-                }
-                byte[] value = in.readNBytes(length);
-                if (value.length != length) {
-                    throw new EOFException();
-                }
-                Entry entry = new Entry(relPath, key, dependencies, dependencyDigest, value, null);
-                entry.checksum = in.readUTF();
-                if (entryRoot.equals(root)) {
-                    ours.put(relPath, entry);
-                } else {
-                    others.computeIfAbsent(entryRoot, r -> new ArrayList<>()).add(entry);
-                }
             }
         } catch (IOException | RuntimeException e) {
             // A cache that cannot be read is an empty one; the scan parses everything.
@@ -615,43 +394,6 @@ final class ParseCache {
             ours.add(entry);
         }
         all.put(root, ours);
-        Path temporary = null;
-        try {
-            temporary = Files.createTempFile(file.toAbsolutePath().getParent(),
-                    "." + file.getFileName(), ".tmp");
-            try (OutputStream stream = new BufferedOutputStream(Files.newOutputStream(temporary));
-                    DataOutputStream out = new DataOutputStream(stream)) {
-                out.writeUTF(FORMAT);
-                out.writeUTF(engine);
-                out.writeInt(all.values().stream().mapToInt(List::size).sum());
-                for (Map.Entry<String, List<Entry>> byRoot : all.entrySet()) {
-                    for (Entry entry : byRoot.getValue()) {
-                        out.writeUTF(byRoot.getKey());
-                        out.writeUTF(entry.relPath);
-                        out.writeUTF(entry.key);
-                        out.writeInt(entry.dependencies.size());
-                        for (String dependency : entry.dependencies) {
-                            out.writeUTF(dependency);
-                        }
-                        out.writeUTF(entry.dependencyDigest);
-                        out.writeInt(entry.value.length);
-                        out.write(entry.value);
-                        out.writeUTF(entry.checksum);
-                    }
-                }
-            }
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING,
-                    StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException | RuntimeException e) {
-            // The scan's result is in the project file already; without a cache the next scan
-            // parses everything, and nothing else is lost.
-            try {
-                if (temporary != null) {
-                    Files.deleteIfExists(temporary);
-                }
-            } catch (IOException ignored) {
-                // Nothing more to do about a temporary file that will not go.
-            }
-        }
+        ParseCacheFile.write(file, engine, all);
     }
 }

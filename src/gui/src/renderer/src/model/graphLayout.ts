@@ -222,6 +222,11 @@ export function buildGraphElements(
  * custom properties, so the token values are written out here.
  */
 export function graphStylesheet(theme: ThemeName): cytoscape.StylesheetJsonBlock[] {
+  return [...structureStyles(theme), ...traceStyles(theme)];
+}
+
+/** The styles of the call graph: nodes and edges by kind. */
+function structureStyles(theme: ThemeName): cytoscape.StylesheetJsonBlock[] {
   const dark = theme === "dark";
   const plain = pick(PLAIN_EDGE, theme);
   return [
@@ -284,6 +289,13 @@ export function graphStylesheet(theme: ThemeName): cytoscape.StylesheetJsonBlock
       }),
     ),
     { selector: `edge.${DASHED_EDGE_CLASS}`, style: { "line-style": "dashed" } },
+  ];
+}
+
+/** The styles the paragraph trace adds, and the edge labels and the selected node. */
+function traceStyles(theme: ThemeName): cytoscape.StylesheetJsonBlock[] {
+  const dark = theme === "dark";
+  return [
     // The paragraph trace: a section among paragraphs, the three flows, the transfer, the order.
     { selector: 'node[kind="SECTION"]', style: { shape: "round-rectangle", "border-style": "solid" } },
     ...FLOW_LINE_STYLES.map(

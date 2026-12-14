@@ -1,10 +1,10 @@
+import { type ProjectState, useProject } from "../../state/projectStore";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { text } from "../../i18n/text";
 import { api, errorMessage } from "../../api";
 import { CODEPAGES } from "../../../../shared/codepage";
 import { SEVERITIES, type Severity } from "../../model/severity";
 import { artifactSubdir, insideAssetFolder } from "../../model/artifactPaths";
-import { useProject } from "../../state/projectStore";
 import {
   toAppSettings,
   useSettings,
@@ -179,54 +179,7 @@ export function Settings({ notify }: SettingsEditorProps): ReactElement {
         </select>
       </label>
 
-      <fieldset className="ci-form">
-        <legend className="ci-form__legend ci-form__label">{text.settings.copybookPaths}</legend>
-        {draft.copybookPaths.map((path, index) => (
-          <div className="ci-settings__path" key={index}>
-            <input
-              className="ci-input"
-              value={path}
-              placeholder={text.settings.copybookPlaceholder}
-              aria-label={`${text.settings.copybookPaths} ${index + 1}`}
-              onChange={(event) =>
-                type({
-                  copybookPaths: draft.copybookPaths.map((current, at) =>
-                    at === index ? event.target.value : current,
-                  ),
-                })
-              }
-              onBlur={leave}
-              onKeyDown={blurOnEnter}
-              data-testid={`settings-copybook-${index}`}
-            />
-            <button
-              type="button"
-              className="ci-button"
-              aria-label={text.settings.copybookRemove}
-              title={text.settings.copybookRemove}
-              onClick={() =>
-                edit({ copybookPaths: draft.copybookPaths.filter((_current, at) => at !== index) })
-              }
-              data-testid={`settings-copybook-remove-${index}`}
-            >
-              <span className="codicon codicon-trash" aria-hidden="true" />
-            </button>
-            {/* A note in the muted tone, below the weight of an error: the folder may be about to be
-                created, and the path applies. */}
-            {missing.includes(path.trim()) ? (
-              <span className="ci-form__note">{text.settings.copybookMissing}</span>
-            ) : null}
-          </div>
-        ))}
-        <button
-          type="button"
-          className="ci-button"
-          onClick={() => edit({ copybookPaths: [...draft.copybookPaths, ""] })}
-          data-testid="settings-copybook-add"
-        >
-          {text.settings.copybookAdd}
-        </button>
-      </fieldset>
+      <CopybookPathsField draft={draft} type={type} leave={leave} edit={edit} missing={missing} />
 
       <label className="ci-form__field">
         <span className="ci-form__label">{text.settings.threshold}</span>
@@ -244,32 +197,119 @@ export function Settings({ notify }: SettingsEditorProps): ReactElement {
         </select>
       </label>
 
-      <label className="ci-form__field">
-        <span className="ci-form__label">{text.settings.fixOutDir}</span>
-        <div className="ci-settings__path">
+      <FixOutDirField draft={draft} project={project} type={type} leave={leave} browseFixOutDir={browseFixOutDir} fixOutDirInside={fixOutDirInside} />
+    </div>
+  );
+}
+
+/** Where fixes are written, with the folder picker and the warning for a folder inside the assets. */
+function FixOutDirField({
+  draft,
+  project,
+  type,
+  leave,
+  browseFixOutDir,
+  fixOutDirInside,
+}: {
+  draft: Draft;
+  project: ProjectState;
+  type: (patch: Partial<Draft>) => void;
+  leave: () => void;
+  browseFixOutDir: () => void;
+  fixOutDirInside: boolean;
+}): ReactElement {
+  return (
+    <label className="ci-form__field">
+      <span className="ci-form__label">{text.settings.fixOutDir}</span>
+      <div className="ci-settings__path">
+        <input
+          className="ci-input"
+          value={draft.fixOutDir}
+          // Left empty, the write-out goes beside the project file; the placeholder names where.
+          placeholder={artifactSubdir(project.outputPaths?.db, "fix")}
+          onChange={(event) => type({ fixOutDir: event.target.value })}
+          onBlur={leave}
+          onKeyDown={blurOnEnter}
+          data-testid="settings-fix-outdir"
+        />
+        <button
+          type="button"
+          className="ci-button"
+          onClick={browseFixOutDir}
+          data-testid="settings-fix-outdir-browse"
+        >
+          {text.settings.browse}
+        </button>
+      </div>
+      {fixOutDirInside ? (
+        <span className="ci-form__error">{text.settings.fixOutDirInside}</span>
+      ) : null}
+    </label>
+  );
+}
+
+/** The COPY search paths, each with its remove button, and the button that adds one. */
+function CopybookPathsField({
+  draft,
+  type,
+  leave,
+  edit,
+  missing,
+}: {
+  draft: Draft;
+  type: (patch: Partial<Draft>) => void;
+  leave: () => void;
+  edit: (patch: Partial<Draft>) => void;
+  missing: readonly string[];
+}): ReactElement {
+  return (
+    <fieldset className="ci-form">
+      <legend className="ci-form__legend ci-form__label">{text.settings.copybookPaths}</legend>
+      {draft.copybookPaths.map((path, index) => (
+        <div className="ci-settings__path" key={index}>
           <input
             className="ci-input"
-            value={draft.fixOutDir}
-            // Left empty, the write-out goes beside the project file; the placeholder names where.
-            placeholder={artifactSubdir(project.outputPaths?.db, "fix")}
-            onChange={(event) => type({ fixOutDir: event.target.value })}
+            value={path}
+            placeholder={text.settings.copybookPlaceholder}
+            aria-label={`${text.settings.copybookPaths} ${index + 1}`}
+            onChange={(event) =>
+              type({
+                copybookPaths: draft.copybookPaths.map((current, at) =>
+                  at === index ? event.target.value : current,
+                ),
+              })
+            }
             onBlur={leave}
             onKeyDown={blurOnEnter}
-            data-testid="settings-fix-outdir"
+            data-testid={`settings-copybook-${index}`}
           />
           <button
             type="button"
             className="ci-button"
-            onClick={browseFixOutDir}
-            data-testid="settings-fix-outdir-browse"
+            aria-label={text.settings.copybookRemove}
+            title={text.settings.copybookRemove}
+            onClick={() =>
+              edit({ copybookPaths: draft.copybookPaths.filter((_current, at) => at !== index) })
+            }
+            data-testid={`settings-copybook-remove-${index}`}
           >
-            {text.settings.browse}
+            <span className="codicon codicon-trash" aria-hidden="true" />
           </button>
+          {/* A note in the muted tone, below the weight of an error: the folder may be about to be
+              created, and the path applies. */}
+          {missing.includes(path.trim()) ? (
+            <span className="ci-form__note">{text.settings.copybookMissing}</span>
+          ) : null}
         </div>
-        {fixOutDirInside ? (
-          <span className="ci-form__error">{text.settings.fixOutDirInside}</span>
-        ) : null}
-      </label>
-    </div>
+      ))}
+      <button
+        type="button"
+        className="ci-button"
+        onClick={() => edit({ copybookPaths: [...draft.copybookPaths, ""] })}
+        data-testid="settings-copybook-add"
+      >
+        {text.settings.copybookAdd}
+      </button>
+    </fieldset>
   );
 }

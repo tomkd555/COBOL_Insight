@@ -1,8 +1,17 @@
+import type { ThemeName } from "../../theme";
+import {
+  type GraphElement,
+  buildGraphElements,
+  NODE_KINDS,
+  isGraphNodeKind,
+  nodeKindStyles,
+} from "../../model/graphLayout";
+import { type GraphNodeDetail, nodeDetail } from "../../model/graphDetail";
+import { type TraceRow, type TraceNode } from "../../model/traceTree";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { GraphData } from "../../../../shared/ipc";
-import { api, errorMessage } from "../../api";
 import { text } from "../../i18n/text";
-import { artifactItems, engineBusy, structureState, useProject } from "../../state/projectStore";
+import { engineBusy, useProject } from "../../state/projectStore";
 import { sourceTab, useWorkbenchDispatch } from "../../state/workbenchStore";
 import {
   DEPTH_LIMITS,
@@ -14,22 +23,15 @@ import {
   withDepth,
   type GraphFilter,
 } from "../../model/graphFilter";
-import {
-  buildGraphElements,
-  NODE_KINDS,
-  isGraphNodeKind,
-  nodeKindStyles,
-} from "../../model/graphLayout";
 import { useResolvedTheme } from "../../state/useTheme";
-import { nodeDetail } from "../../model/graphDetail";
 import { rowPathTo } from "../../model/paragraphTrace";
-import { buildTrace, flattenTrace, initialExpanded, type TraceNode } from "../../model/traceTree";
+import { useGraphTrace } from "./useGraphTrace";
 import { GraphCanvas, type GraphCanvasHandle } from "./GraphCanvas";
 import { GraphDetailPane, NodeSwatch } from "./GraphDetailPane";
 import { TraceTree } from "./TraceTree";
 
 /** How the call graph stands. "error" is kept apart from an empty graph on purpose. */
-type GraphState =
+export type GraphState =
   | { readonly status: "idle" }
   | { readonly status: "loading" }
   /** `reading` while the graph is read again; the last drawing and tree stay meanwhile. */
@@ -41,21 +43,6 @@ export interface GraphEditorProps {
   focusLabel: string | null;
 }
 
-const EMPTY_GRAPH: GraphData = { nodes: [], edges: [], paragraphs: [], paragraphEdges: [] };
-
-/** The rows from a root down to the row of that id; empty when the tree holds no such row. */
-function pathToRow(nodes: readonly TraceNode[], rowId: string): TraceNode[] {
-  for (const node of nodes) {
-    if (node.id === rowId) {
-      return [node];
-    }
-    const below = pathToRow(node.children, rowId);
-    if (below.length > 0) {
-      return [node, ...below];
-    }
-  }
-  return [];
-}
 
 /**
  * The call-graph editor: the execution-order tree on the left, the drawing in the middle and the
@@ -92,101 +79,7 @@ export function GraphEditor({ focusLabel }: GraphEditorProps): ReactElement {
   // A scan rewrites the project file, so the read waits for a run in progress and for the scan that
   // follows a save; the graph on screen stays until then.
   const waiting = engineBusy(project);
-  // The drawing comes from the last scan, so it says when a write is still to be read into it.
-  const structure = structureState(project);
-  useEffect(() => {
-    if (dbPath === null || inputDir === null) {
-      setState({ status: "idle" });
-      return;
-    }
-    if (waiting) {
-      return;
-    }
-    let cancelled = false;
-    // A graph on screen stays while it is read again, so the reader's zoom, pan and scroll survive.
-    setState((current) =>
-      current.status === "ready" ? { ...current, reading: true } : { status: "loading" },
-    );
-    api()
-      .readGraph(dbPath, inputDir)
-      .then((data) => {
-        if (!cancelled) {
-          setState({ status: "ready", data, reading: false });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({ status: "error", message: errorMessage(error) });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dbPath, inputDir, runId, waiting]);
-
-  const data = state.status === "ready" ? state.data : EMPTY_GRAPH;
-  const inventory = artifactItems(project.inventory);
-
-  // The tab can be opened on a node named elsewhere — the program of a problems row, say. The label
-  // is applied once: a graph read again leaves the reader's own selection and filter as they are.
-  useEffect(() => {
-    if (focusLabel === null || state.status !== "ready" || appliedFocusRef.current === focusLabel) {
-      return;
-    }
-    const target = focusLabel.toUpperCase();
-    const node = data.nodes.find(
-      (candidate) => isGraphNodeKind(candidate.type) && candidate.label.toUpperCase() === target,
-    );
-    if (node !== undefined) {
-      const id = String(node.id);
-      setFilter((current) => ({ ...current, focusId: id }));
-      setSelectedNodeId(id);
-      appliedFocusRef.current = focusLabel;
-      setOutsideSelections((count) => count + 1);
-    }
-  }, [focusLabel, data, state.status]);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      setFilter((current) => (current.search === searchInput ? current : { ...current, search: searchInput }));
-    }, 150);
-    return () => window.clearTimeout(id);
-  }, [searchInput]);
-
-  const roots = useMemo(() => buildTrace(data, inventory), [data, inventory]);
-  // A tree read again keeps the rows the reader opened or closed; rows new to it start as a fresh
-  // tree would.
-  useEffect(() => {
-    setExpanded((current) => ({ ...initialExpanded(roots), ...current }));
-  }, [roots]);
-
-  const rows = useMemo(() => flattenTrace(roots, expanded), [roots, expanded]);
-
-  // The tree follows a selection it did not make itself, such as the node the tab was opened on: the
-  // rows above the node's first row are opened and that row is selected.
-  const selectedRowRef = useRef(selectedRowId);
-  selectedRowRef.current = selectedRowId;
-  useEffect(() => {
-    if (selectedNodeId === null) {
-      return;
-    }
-    // The row already selected stays where it stands for the node; the rows above it are opened all
-    // the same, since the reader may have closed one of them.
-    const current = selectedRowRef.current;
-    const held = current === null ? [] : pathToRow(roots, current);
-    const rowPath =
-      held[held.length - 1]?.graphId === selectedNodeId
-        ? held.map((node) => node.id)
-        : rowPathTo(roots, selectedNodeId);
-    if (rowPath.length === 0) {
-      return;
-    }
-    setExpanded((open) => ({
-      ...open,
-      ...Object.fromEntries(rowPath.slice(0, -1).map((rowId) => [rowId, true])),
-    }));
-    setSelectedRowId(rowPath[rowPath.length - 1]);
-  }, [selectedNodeId, roots]);
+  const { data, inventory, rows, roots, structure } = useGraphTrace({ project, dbPath, inputDir, setState, waiting, runId, state, focusLabel, appliedFocusRef, setFilter, setSelectedNodeId, setOutsideSelections, searchInput, setExpanded, expanded, selectedRowId, selectedNodeId, setSelectedRowId });
   const graphIndex = useMemo(() => indexGraph(data), [data]);
   const visibleIds = useMemo(() => visibleNodeIds(graphIndex, filter), [graphIndex, filter]);
   const elements = useMemo(() => buildGraphElements(data, visibleIds), [data, visibleIds]);
@@ -265,87 +158,7 @@ export function GraphEditor({ focusLabel }: GraphEditorProps): ReactElement {
 
   return (
     <div className="ci-graph" data-testid="graph-editor">
-      <div className="ci-graph__toolbar">
-        <span className="ci-graph__group">
-          <input
-            type="search"
-            className="ci-input"
-            placeholder={text.graph.search}
-            aria-label={text.graph.search}
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            data-testid="graph-search"
-          />
-        </span>
-        <span className="ci-graph__group">
-          <label className="ci-graph__depth">
-            {text.graph.depth}
-            <input
-              type="range"
-              min={DEPTH_LIMITS.min}
-              max={DEPTH_LIMITS.max}
-              step={1}
-              value={filter.depth}
-              aria-label={text.graph.depthLabel}
-              onChange={(event) => setFilter(withDepth(filter, Number(event.target.value)))}
-              data-testid="graph-depth"
-            />
-            <span>
-              {filter.depth}/{DEPTH_LIMITS.max}
-            </span>
-          </label>
-          <button
-            type="button"
-            className="ci-button"
-            disabled={filter.focusId === null}
-            onClick={() => {
-              setFilter({ ...filter, focusId: null });
-              setSelectedNodeId(null);
-              setSelectedRowId(null);
-            }}
-            data-testid="graph-recenter"
-          >
-            {clearFocusLabel === null
-              ? text.graph.clearFocusNone
-              : text.graph.clearFocus(clearFocusLabel)}
-          </button>
-        </span>
-        <span className="ci-graph__group">
-          <button
-            type="button"
-            className="ci-button ci-button--quiet ci-button--icon"
-            aria-label={text.graph.zoomOut}
-            title={text.graph.zoomOut}
-            onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}
-            data-testid="graph-zoom-out"
-          >
-            <span className="codicon codicon-zoom-out" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="ci-button ci-button--quiet ci-button--icon"
-            aria-label={text.graph.zoomIn}
-            title={text.graph.zoomIn}
-            onClick={() => canvasRef.current?.zoomBy(1.2)}
-            data-testid="graph-zoom-in"
-          >
-            <span className="codicon codicon-zoom-in" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="ci-button"
-            onClick={() => canvasRef.current?.fit()}
-            data-testid="graph-fit"
-          >
-            {text.graph.fit}
-          </button>
-        </span>
-        <span className="ci-graph__group">
-          <span className="ci-graph__count" data-testid="graph-count">
-            {text.graph.nodeCount(visibleIds.size, drawableCount)}
-          </span>
-        </span>
-      </div>
+      <GraphToolbar searchInput={searchInput} setSearchInput={setSearchInput} filter={filter} setFilter={setFilter} setSelectedNodeId={setSelectedNodeId} setSelectedRowId={setSelectedRowId} clearFocusLabel={clearFocusLabel} canvasRef={canvasRef} visibleIds={visibleIds} drawableCount={drawableCount} />
 
       {/* A kind the project has none of is not offered. Its swatch is the legend for the kind. */}
       <div className="ci-chips" role="group" aria-label={text.graph.kinds}>
@@ -374,36 +187,185 @@ export function GraphEditor({ focusLabel }: GraphEditorProps): ReactElement {
         </p>
       )}
 
-      <div className="ci-graph__body">
-        <TraceTree
-          rows={rows}
-          selectedId={selectedRowId}
-          selectionKey={outsideSelections}
-          onSelect={selectTraceNode}
-          onToggle={(id) => setExpanded({ ...expanded, [id]: expanded[id] !== true })}
-          onOpen={openAsset}
+      <GraphBody rows={rows} selectedRowId={selectedRowId} outsideSelections={outsideSelections} selectTraceNode={selectTraceNode} setExpanded={setExpanded} expanded={expanded} openAsset={openAsset} state={state} layoutRunning={layoutRunning} canvasRef={canvasRef} elements={elements} selectedNodeId={selectedNodeId} theme={theme} selectGraphNode={selectGraphNode} setLayoutRunning={setLayoutRunning} detail={detail} />
+    </div>
+  );
+}
+
+/** The trace tree beside the canvas, and the detail of the selected node. */
+function GraphBody({
+  rows,
+  selectedRowId,
+  outsideSelections,
+  selectTraceNode,
+  setExpanded,
+  expanded,
+  openAsset,
+  state,
+  layoutRunning,
+  canvasRef,
+  elements,
+  selectedNodeId,
+  theme,
+  selectGraphNode,
+  setLayoutRunning,
+  detail,
+}: {
+  rows: TraceRow[];
+  selectedRowId: string | null;
+  outsideSelections: number;
+  selectTraceNode: (node: TraceNode) => void;
+  setExpanded: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  expanded: Record<string, boolean>;
+  openAsset: (path: string, line: number | null) => void;
+  state: { readonly status: "ready"; readonly data: GraphData; readonly reading: boolean; };
+  layoutRunning: boolean;
+  canvasRef: React.RefObject<GraphCanvasHandle | null>;
+  elements: GraphElement[];
+  selectedNodeId: string | null;
+  theme: ThemeName;
+  selectGraphNode: (id: string) => void;
+  setLayoutRunning: React.Dispatch<React.SetStateAction<boolean>>;
+  detail: GraphNodeDetail | null;
+}): ReactElement {
+  return (
+    <div className="ci-graph__body">
+      <TraceTree
+        rows={rows}
+        selectedId={selectedRowId}
+        selectionKey={outsideSelections}
+        onSelect={selectTraceNode}
+        onToggle={(id) => setExpanded({ ...expanded, [id]: expanded[id] !== true })}
+        onOpen={openAsset}
+      />
+      <div className="ci-graph__stage">
+        {state.reading ? (
+          <p className="ci-graph__laying" data-testid="graph-rereading">
+            {text.graph.rereading}
+          </p>
+        ) : layoutRunning ? (
+          <p className="ci-graph__laying" data-testid="graph-laying">
+            {text.graph.laying}
+          </p>
+        ) : null}
+        <GraphCanvas
+          ref={canvasRef}
+          elements={elements}
+          selectedId={selectedNodeId}
+          theme={theme}
+          onSelectNode={selectGraphNode}
+          onLayoutRunning={setLayoutRunning}
         />
-        <div className="ci-graph__stage">
-          {state.reading ? (
-            <p className="ci-graph__laying" data-testid="graph-rereading">
-              {text.graph.rereading}
-            </p>
-          ) : layoutRunning ? (
-            <p className="ci-graph__laying" data-testid="graph-laying">
-              {text.graph.laying}
-            </p>
-          ) : null}
-          <GraphCanvas
-            ref={canvasRef}
-            elements={elements}
-            selectedId={selectedNodeId}
-            theme={theme}
-            onSelectNode={selectGraphNode}
-            onLayoutRunning={setLayoutRunning}
-          />
-        </div>
-        <GraphDetailPane detail={detail} theme={theme} onOpenAsset={openAsset} />
       </div>
+      <GraphDetailPane detail={detail} theme={theme} onOpenAsset={openAsset} />
+    </div>
+  );
+}
+
+function GraphToolbar({
+  searchInput,
+  setSearchInput,
+  filter,
+  setFilter,
+  setSelectedNodeId,
+  setSelectedRowId,
+  clearFocusLabel,
+  canvasRef,
+  visibleIds,
+  drawableCount,
+}: {
+  searchInput: string;
+  setSearchInput: React.Dispatch<React.SetStateAction<string>>;
+  filter: GraphFilter;
+  setFilter: React.Dispatch<React.SetStateAction<GraphFilter>>;
+  setSelectedNodeId: React.Dispatch<React.SetStateAction<string | null>>;
+  setSelectedRowId: React.Dispatch<React.SetStateAction<string | null>>;
+  clearFocusLabel: string | null;
+  canvasRef: React.RefObject<GraphCanvasHandle | null>;
+  visibleIds: Set<string>;
+  drawableCount: number;
+}): ReactElement {
+  return (
+    <div className="ci-graph__toolbar">
+      <span className="ci-graph__group">
+        <input
+          type="search"
+          className="ci-input"
+          placeholder={text.graph.search}
+          aria-label={text.graph.search}
+          value={searchInput}
+          onChange={(event) => setSearchInput(event.target.value)}
+          data-testid="graph-search"
+        />
+      </span>
+      <span className="ci-graph__group">
+        <label className="ci-graph__depth">
+          {text.graph.depth}
+          <input
+            type="range"
+            min={DEPTH_LIMITS.min}
+            max={DEPTH_LIMITS.max}
+            step={1}
+            value={filter.depth}
+            aria-label={text.graph.depthLabel}
+            onChange={(event) => setFilter(withDepth(filter, Number(event.target.value)))}
+            data-testid="graph-depth"
+          />
+          <span>
+            {filter.depth}/{DEPTH_LIMITS.max}
+          </span>
+        </label>
+        <button
+          type="button"
+          className="ci-button"
+          disabled={filter.focusId === null}
+          onClick={() => {
+            setFilter({ ...filter, focusId: null });
+            setSelectedNodeId(null);
+            setSelectedRowId(null);
+          }}
+          data-testid="graph-recenter"
+        >
+          {clearFocusLabel === null
+            ? text.graph.clearFocusNone
+            : text.graph.clearFocus(clearFocusLabel)}
+        </button>
+      </span>
+      <span className="ci-graph__group">
+        <button
+          type="button"
+          className="ci-button ci-button--quiet ci-button--icon"
+          aria-label={text.graph.zoomOut}
+          title={text.graph.zoomOut}
+          onClick={() => canvasRef.current?.zoomBy(1 / 1.2)}
+          data-testid="graph-zoom-out"
+        >
+          <span className="codicon codicon-zoom-out" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="ci-button ci-button--quiet ci-button--icon"
+          aria-label={text.graph.zoomIn}
+          title={text.graph.zoomIn}
+          onClick={() => canvasRef.current?.zoomBy(1.2)}
+          data-testid="graph-zoom-in"
+        >
+          <span className="codicon codicon-zoom-in" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="ci-button"
+          onClick={() => canvasRef.current?.fit()}
+          data-testid="graph-fit"
+        >
+          {text.graph.fit}
+        </button>
+      </span>
+      <span className="ci-graph__group">
+        <span className="ci-graph__count" data-testid="graph-count">
+          {text.graph.nodeCount(visibleIds.size, drawableCount)}
+        </span>
+      </span>
     </div>
   );
 }

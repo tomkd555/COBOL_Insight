@@ -32,20 +32,22 @@ import jp.cobolinsight.core.source.SourcePosition;
 import jp.cobolinsight.core.source.SourceRange;
 import jp.cobolinsight.core.spi.AnalysisContext;
 import jp.cobolinsight.core.spi.FixProducer;
-import jp.cobolinsight.core.sql.WheneverClause;
 import jp.cobolinsight.rules.FixEdits;
 import jp.cobolinsight.rules.SourceTextIndex;
+import jp.cobolinsight.rules.cfg.SqlWhenevers.Whenever;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+
+import static jp.cobolinsight.rules.cfg.SqlWhenevers.inEffect;
+import static jp.cobolinsight.rules.cfg.SqlWhenevers.whenevers;
 
 /**
  * R018 Unchecked SQLCODE. After an EXEC SQL that changes data (INSERT/UPDATE/DELETE) or reads a
@@ -127,19 +129,7 @@ public final class SqlCodeUncheckedRule implements Rule {
         ProcedureMap procedureMap = new ProcedureMap(model);
         Set<CfgNode> execSqlNodes = Collections.newSetFromMap(new IdentityHashMap<>());
         Map<EmbeddedBlock, CfgNode> nodeByBlock = new IdentityHashMap<>();
-        for (CfgNode node : cfg.nodes()) {
-            node.statement().ifPresent(statement -> {
-                if (statement instanceof SimpleStatement simple
-                        && "EXEC SQL".equals(simple.verb())) {
-                    execSqlNodes.add(node);
-                    for (EmbeddedBlock block : procedureMap.blocksOf(simple)) {
-                        if (block.range().equals(simple.range())) {
-                            nodeByBlock.put(block, node);
-                        }
-                    }
-                }
-            });
-        }
+        collectSqlNodes(cfg, procedureMap, execSqlNodes, nodeByBlock);
         ProgramLines lines = new ProgramLines(model);
         Map<EmbeddedBlock, Integer> programLines = programLines(model, lines, procedureMap);
         List<Whenever> whenevers = whenevers(model, programLines);
@@ -193,28 +183,14 @@ public final class SqlCodeUncheckedRule implements Rule {
             boolean loopsBack = nextStart != null && (nextProgramLine != programLine
                     ? nextProgramLine < programLine
                     : nextStart.file().equals(file) && nextLine <= last);
-            String nextAt = nextStart == null ? null
-                    : (nextStart.file().equals(file) ? ""
-                            : Path.of(nextStart.file()).getFileName() + " ")
-                            + nextLine + "行";
-            String until = nextLine == null ? "プログラムの終端まで進む"
-                    : loopsBack ? "ループで " + nextAt + "の SQL へ戻る"
-                    : "次の SQL（" + nextAt + "）へ進む";
+            String until = until(nextStart, file, loopsBack);
             List<CodeFlowStep> steps = new ArrayList<>();
             steps.add(CfgSupport.step(file, blockLine, dml + " の実行（SQLCODE が設定される）"));
             if (nextLine != null) {
                 steps.add(CfgSupport.step(nextStart.file(), nextLine, (loopsBack
                         ? "ループで戻る SQL（" : "次の SQL（") + "SQLCODE が上書きされる）"));
             }
-            String consequence = wheneverInEffect
-                    ? "WHENEVER SQLERROR が負の SQLCODE を捕捉しますが、該当行なし（+100）は"
-                            + "捕捉しません。" + (reads ? "ホスト変数が更新されないまま" : "更新対象がなくても")
-                            + "処理が進みます。"
-                    : notFoundHandled
-                    ? "WHENEVER NOT FOUND が該当行なし（+100）を捕捉しますが、負の SQLCODE は"
-                            + "検査されず、" + (reads ? "読込" : "更新") + "の失敗が検知されません。"
-                    : reads ? "該当行なし（+100）でもホスト変数が更新されないまま処理が進みます。"
-                    : "更新の失敗が検知されません。";
+            String consequence = consequence(wheneverInEffect, notFoundHandled, reads);
             findings.add(new Finding(META.id(),
                     wheneverInEffect ? FindingLevel.WARNING : META.defaultSeverity().toLevel(),
                     "SQLCODE を EXEC SQL " + dml + " の後で検査していません。" + until + "ため、"
@@ -224,30 +200,48 @@ public final class SqlCodeUncheckedRule implements Rule {
         }
     }
 
-    /**
-     * One WHENEVER statement: its program line, its place among the model's blocks, its condition
-     * and whether it branches (GO TO or PERFORM) where a CONTINUE leaves the flow alone.
-     */
-    private record Whenever(int line, int order, String condition, boolean branches) {
+    /** Collects the EXEC SQL statement nodes, and the node of each block the statements hold. */
+    private static void collectSqlNodes(ControlFlowGraph cfg, ProcedureMap procedureMap,
+            Set<CfgNode> execSqlNodes, Map<EmbeddedBlock, CfgNode> nodeByBlock) {
+        for (CfgNode node : cfg.nodes()) {
+            node.statement().ifPresent(statement -> {
+                if (statement instanceof SimpleStatement simple
+                        && "EXEC SQL".equals(simple.verb())) {
+                    execSqlNodes.add(node);
+                    for (EmbeddedBlock block : procedureMap.blocksOf(simple)) {
+                        if (block.range().equals(simple.range())) {
+                            nodeByBlock.put(block, node);
+                        }
+                    }
+                }
+            });
+        }
     }
 
-    /** Every WHENEVER of the program in source order. */
-    private static List<Whenever> whenevers(CobolSemanticModel model,
-            Map<EmbeddedBlock, Integer> programLines) {
-        List<Whenever> whenevers = new ArrayList<>();
-        List<EmbeddedBlock> blocks = model.embeddedBlocks();
-        for (int order = 0; order < blocks.size(); order++) {
-            EmbeddedBlock block = blocks.get(order);
-            int index = order;
-            if (block.kind() == EmbeddedBlockKind.SQL) {
-                WheneverClause.clauseOf(block.text()).ifPresent(clause -> whenevers.add(
-                        new Whenever(programLines.get(block), index, clause.condition(),
-                                clause.branches())));
-            }
-        }
-        whenevers.sort(Comparator.comparingInt(Whenever::line)
-                .thenComparingInt(Whenever::order));
-        return whenevers;
+    /** Where the flow goes after the statement: the end of the program, or the next SQL. */
+    private static String until(SourcePosition nextStart, String file, boolean loopsBack) {
+        Integer nextLine = nextStart == null ? null : nextStart.line();
+        String nextAt = nextStart == null ? null
+                : (nextStart.file().equals(file) ? ""
+                        : Path.of(nextStart.file()).getFileName() + " ")
+                        + nextLine + "行";
+        return nextLine == null ? "プログラムの終端まで進む"
+                : loopsBack ? "ループで " + nextAt + "の SQL へ戻る"
+                : "次の SQL（" + nextAt + "）へ進む";
+    }
+
+    /** What an unchecked SQLCODE leads to, given the WHENEVER statements in effect. */
+    private static String consequence(boolean wheneverInEffect, boolean notFoundHandled,
+            boolean reads) {
+        return wheneverInEffect
+                ? "WHENEVER SQLERROR が負の SQLCODE を捕捉しますが、該当行なし（+100）は"
+                        + "捕捉しません。" + (reads ? "ホスト変数が更新されないまま" : "更新対象がなくても")
+                        + "処理が進みます。"
+                : notFoundHandled
+                ? "WHENEVER NOT FOUND が該当行なし（+100）を捕捉しますが、負の SQLCODE は"
+                        + "検査されず、" + (reads ? "読込" : "更新") + "の失敗が検知されません。"
+                : reads ? "該当行なし（+100）でもホスト変数が更新されないまま処理が進みます。"
+                : "更新の失敗が検知されません。";
     }
 
     /**
@@ -309,25 +303,6 @@ public final class SqlCodeUncheckedRule implements Rule {
                                 line -> line.copybookPath().filter(file::equals).isPresent()))
                 .mapToInt(CopyInlineExpansion::copyStatementLine).min()
                 .orElse(range.start().line());
-    }
-
-    /**
-     * Whether a branching WHENEVER for the condition is in effect at the program line, ahead of
-     * the block at {@code order} among the model's blocks when both stand on that line. The
-     * precompiler applies WHENEVER in source order, so the last one before the line decides, and
-     * a CONTINUE there cancels an earlier GO TO or PERFORM.
-     */
-    private static boolean inEffect(List<Whenever> whenevers, String condition, int line,
-            int order) {
-        boolean branches = false;
-        for (Whenever whenever : whenevers) {
-            boolean before = whenever.line() < line
-                    || (whenever.line() == line && whenever.order() < order);
-            if (before && whenever.condition().equals(condition)) {
-                branches = whenever.branches();
-            }
-        }
-        return branches;
     }
 
     /** SELECT ... INTO and FETCH: the statements whose +100 leaves the host variables stale. */
