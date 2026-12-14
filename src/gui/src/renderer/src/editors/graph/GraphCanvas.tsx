@@ -207,7 +207,7 @@ export function GraphCanvas({
         core.getElementById(selectedRef.current).addClass(SELECTED_NODE_CLASS);
       }
       const layout = core.layout(
-        graphLayoutOptions(direction, readable) as unknown as cytoscape.LayoutOptions,
+        graphLayoutOptions(direction, readable) as cytoscape.LayoutOptions,
       );
       pending.running = true;
       // The layout library announces its start only when the positions arrive, so the start is

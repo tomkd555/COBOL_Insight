@@ -14,7 +14,6 @@ import jp.cobolinsight.core.source.SourceRange;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -187,7 +186,7 @@ public final class ProcedureModelBuilder {
             return new ProcStmt.Loop(until, body, null, null, null, cs.range(),
                     join(condNote, "反復変数句(VARYING)は原ソース未供給のため未復元(該当時)"));
         }
-        List<String> toks = OperandParser.splitTokens(slicer.linesOf(cs.range()));
+        List<String> toks = OperandTokens.splitTokens(slicer.linesOf(cs.range()));
         int varyingIdx = indexOf(toks, "VARYING");
         if (varyingIdx < 0) {
             return new ProcStmt.Loop(until, body, null, null, null, cs.range(), condNote);
@@ -217,7 +216,7 @@ public final class ProcedureModelBuilder {
     }
 
     private static String stripUntil(String conditionText) {
-        List<String> toks = OperandParser.splitTokens(conditionText);
+        List<String> toks = OperandTokens.splitTokens(conditionText);
         int untilIdx = indexOf(toks, "UNTIL");
         if (untilIdx < 0) {
             return conditionText;

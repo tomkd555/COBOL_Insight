@@ -6,8 +6,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+
+import static jp.cobolinsight.frontend.jcl.InStreamReader.readInStreamData;
+import static jp.cobolinsight.frontend.jcl.StatementFields.continues;
+import static jp.cobolinsight.frontend.jcl.StatementFields.isContinuation;
+import static jp.cobolinsight.frontend.jcl.StatementFields.operandField;
+import static jp.cobolinsight.frontend.jcl.StatementFields.word;
 
 /**
  * Splits a JCL source into logical statements, without deciding what any of them mean.
@@ -53,9 +57,6 @@ final class JclStatements {
     /** How many columns a statement is written in: 72 carries the continuation flag, 73-80 a
      * sequence number. */
     private static final int OPERAND_COLUMNS = 71;
-
-    /** DLM= wherever it stands in an operand, whatever case it was written in. */
-    private static final Pattern DLM = Pattern.compile("DLM=", Pattern.CASE_INSENSITIVE);
 
     /**
      * One statement. {@code line} and {@code endLine} are 1-based lines of the source; {@code text}
@@ -134,7 +135,7 @@ final class JclStatements {
     }
 
     /** One line's operand field, and whether a quoted string is still open after it. */
-    private record Field(int start, int end, boolean literal) {
+    record Field(int start, int end, boolean literal) {
     }
 
     private JclStatements() {
@@ -278,151 +279,6 @@ final class JclStatements {
         return start;
     }
 
-    /** The in-stream data of a {@code DD *}, a {@code DD DATA} or an XMIT payload. */
-    private static int readInStreamData(String[] lines, int from, List<Statement> statements,
-            Kind kind, String operand) {
-        String folded = operand.toUpperCase(Locale.ROOT);
-        // DATA exactly. An operand that merely starts with those four letters is an ordinary
-        // keyword parameter such as DATACLAS=, and the lines under it are statements of their own.
-        boolean data = kind == Kind.XMIT || folded.equals("DATA")
-                || folded.startsWith("DATA,") || folded.startsWith("DATA ");
-        if (!data && !folded.startsWith("*")) {
-            return from;
-        }
-        String delimiter = delimiterOf(operand);
-        // A DLM= names the one thing that ends the stream, whether the DD writes DATA or an
-        // asterisk: with it named, the next JCL statement no longer closes the stream either.
-        boolean named = DLM.matcher(operand).find();
-        int end = from;
-        while (end < lines.length) {
-            String body = strip(lines[end]);
-            if (body.startsWith(delimiter)) {
-                break;
-            }
-            // A DD * stream also ends where the next JCL statement begins; DD DATA does not, which
-            // is what lets a job's own JCL be written as data.
-            if (!data && delimiter.equals("/*") && body.startsWith("//")) {
-                break;
-            }
-            end++;
-        }
-        boolean unterminated = end >= lines.length;
-        if (unterminated) {
-            // Nothing closed the stream, so it stops at the last line that carries text rather
-            // than at the empty line a trailing newline leaves behind.
-            while (end > from && strip(lines[end - 1]).isBlank()) {
-                end--;
-            }
-        }
-        if (end > from) {
-            statements.add(statement(Kind.DATA, "", "", "", lines, from, end - 1));
-            // A DD * stream with no DLM= ends at the next statement as well, so the end of the
-            // file closes it. Only a stream its delimiter alone can end is left open, and the
-            // statement that opened it carries the delimiter so the parser can name it.
-            if (unterminated && (data || named)) {
-                int at = statements.size() - 2;
-                Statement opener = statements.get(at);
-                statements.set(at, new Statement(opener.kind(), opener.name(),
-                        opener.concatenatedTo(), delimiter, opener.line(), opener.endLine(),
-                        opener.text()));
-            }
-        }
-        return end;
-    }
-
-    /** The delimiter that ends the stream: the DLM= value when one is named, else {@code /*}. */
-    private static String delimiterOf(String operand) {
-        Matcher matcher = DLM.matcher(operand);
-        if (!matcher.find()) {
-            return "/*";
-        }
-        String value = operand.substring(matcher.end());
-        if (value.startsWith("'")) {
-            int close = value.indexOf('\'', 1);
-            return close > 1 ? value.substring(1, close) : "/*";
-        }
-        int end = 0;
-        while (end < value.length() && value.charAt(end) != ',') {
-            end++;
-        }
-        return end == 0 ? "/*" : value.substring(0, end);
-    }
-
-    /** Whether the statement carries on: column 72 written, an open apostrophe, or a comma at the
-     * end of the operand field. */
-    private static boolean continues(String body, Field field) {
-        if (!body.startsWith("//") || body.startsWith("//*")) {
-            return false;
-        }
-        if (body.length() >= 72 && !Character.isWhitespace(body.charAt(71))) {
-            return true;
-        }
-        if (field.literal()) {
-            return true;
-        }
-        return field.end() > field.start() && body.charAt(field.end() - 1) == ',';
-    }
-
-    /**
-     * The operand field of one line: from where the operand begins to the first blank outside
-     * apostrophes, and never past column 71, so the comment a line may carry after its operand is
-     * left out. {@code first} says the line still carries the name and operation fields;
-     * {@code literal} whether a quoted string was open when the line began.
-     */
-    private static Field operandField(String body, boolean first, boolean literal) {
-        String text = field(body);
-        int at = Math.min(2, text.length());
-        if (first) {
-            at = blanks(text, word(text, at));
-            at = blanks(text, word(text, at));
-        } else {
-            at = blanks(text, at);
-        }
-        int start = at;
-        boolean open = literal;
-        while (at < text.length()) {
-            char c = text.charAt(at);
-            if (c == '\'') {
-                open = !open;
-            } else if (!open && Character.isWhitespace(c)) {
-                break;
-            }
-            at++;
-        }
-        return new Field(start, at, open);
-    }
-
-    /**
-     * A continuation line: {@code //} with blanks in columns 3 to 15 and the operand starting no
-     * later than column 16. A comment written between continuation lines belongs to the statement
-     * it splits.
-     */
-    private static boolean isContinuation(String body) {
-        String text = field(body);
-        if (text.startsWith("//*")) {
-            return true;
-        }
-        if (!text.startsWith("//") || text.substring(2).isBlank()) {
-            return false;
-        }
-        int operand = blanks(text, 2) - 2;
-        return operand >= 1 && operand <= 13;
-    }
-
-    private static int word(String text, int at) {
-        while (at < text.length() && !Character.isWhitespace(text.charAt(at))) {
-            at++;
-        }
-        return at;
-    }
-
-    private static int blanks(String text, int at) {
-        while (at < text.length() && Character.isWhitespace(text.charAt(at))) {
-            at++;
-        }
-        return at;
-    }
-
     private static Kind kindOf(String body) {
         String text = field(body);
         if (text.startsWith("//*")) {
@@ -476,11 +332,11 @@ final class JclStatements {
      * operand or comment written before column 72 shifts it; the engine's other column logic is
      * character-based in the same way.
      */
-    private static String field(String body) {
+    static String field(String body) {
         return body.length() > OPERAND_COLUMNS ? body.substring(0, OPERAND_COLUMNS) : body;
     }
 
-    private static Statement statement(Kind kind, String name, String concatenatedTo,
+    static Statement statement(Kind kind, String name, String concatenatedTo,
             String missingDelimiter, String[] lines, int start, int end) {
         return new Statement(kind, name, concatenatedTo, missingDelimiter, start + 1, end + 1,
                 joined(lines, start, end));
@@ -495,7 +351,7 @@ final class JclStatements {
     }
 
     /** The line without the carriage return a CRLF source leaves on it. */
-    private static String strip(String line) {
+    static String strip(String line) {
         return line.endsWith("\r") ? line.substring(0, line.length() - 1) : line;
     }
 }

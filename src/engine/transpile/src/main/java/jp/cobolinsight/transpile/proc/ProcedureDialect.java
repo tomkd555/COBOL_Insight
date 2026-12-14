@@ -30,8 +30,6 @@ public interface ProcedureDialect {
     record DisplayPart(String text, boolean isString) {
     }
 
-    // ---- Literal text for expressions and conditions ----
-
     /** Literal text for a data reference (e.g. self.NAME in Python, NAME in Java). */
     String ref(String fieldName);
 
@@ -59,8 +57,6 @@ public interface ProcedureDialect {
      */
     String rawCondition(String cobolConditionText);
 
-    // ---- File skeleton and declarations ----
-
     /** Generated file name (including extension) that holds the procedure translation. */
     String programFileName(String programId);
 
@@ -70,13 +66,9 @@ public interface ProcedureDialect {
     /** Emits the class closing (only for languages that need one). */
     void emitProgramEpilogue(LineTrackingEmitter out);
 
-    // ---- Paragraph/section (method) ----
-
     void openMethod(LineTrackingEmitter out, String methodName);
 
     void closeMethod(LineTrackingEmitter out);
-
-    // ---- Branch (if/elif/else chain for IF/EVALUATE) ----
 
     void openIf(LineTrackingEmitter out, String cond);
 
@@ -86,16 +78,12 @@ public interface ProcedureDialect {
 
     void closeBranch(LineTrackingEmitter out);
 
-    // ---- Loop ----
-
     void openWhile(LineTrackingEmitter out, String cond);
 
     void closeWhile(LineTrackingEmitter out);
 
     /** A loop that calls the methods, in order, {@code count} times. */
     void emitTimesLoop(LineTrackingEmitter out, List<String> methodNames, String count);
-
-    // ---- Simple statements ----
 
     void emitAssign(LineTrackingEmitter out, String target, String value);
 

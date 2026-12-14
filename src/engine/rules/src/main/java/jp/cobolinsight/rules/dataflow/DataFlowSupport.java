@@ -92,8 +92,6 @@ final class DataFlowSupport {
         return paren >= 0 ? n.substring(0, paren).trim() : n;
     }
 
-    // ---- Data item index ----
-
     private void index(DataItem item, List<Integer> inheritedDims) {
         String name = norm(item.name());
         itemByName.putIfAbsent(name, item);
@@ -155,8 +153,6 @@ final class DataFlowSupport {
             }
         }
     }
-
-    // ---- Queries ----
 
     Optional<DataItem> item(String name) {
         return Optional.ofNullable(itemByName.get(norm(name)));
@@ -335,8 +331,6 @@ final class DataFlowSupport {
         int dot = name.lastIndexOf('.');
         return dot < 0 ? name : name.substring(0, dot);
     }
-
-    // ---- Extracting table references ----
 
     /**
      * Extracts table references {@code TABLE(subscript, ...)} from statement text. String literals

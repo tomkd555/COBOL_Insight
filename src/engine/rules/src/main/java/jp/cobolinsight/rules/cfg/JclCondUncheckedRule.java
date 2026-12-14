@@ -6,7 +6,6 @@ import jp.cobolinsight.core.jcl.JclExecKind;
 import jp.cobolinsight.core.jcl.JclJobModel;
 import jp.cobolinsight.core.jcl.JclStep;
 import jp.cobolinsight.core.rule.Command;
-import jp.cobolinsight.core.rule.Needs;
 import jp.cobolinsight.core.rule.Rule;
 import jp.cobolinsight.core.rule.RuleCategory;
 import jp.cobolinsight.core.rule.RuleMeta;

@@ -18,7 +18,6 @@ import jp.cobolinsight.core.semantic.EmbeddedBlockKind;
 import jp.cobolinsight.core.semantic.ProcedureMap;
 import jp.cobolinsight.core.semantic.SimpleStatement;
 import jp.cobolinsight.core.source.AssetKind;
-import jp.cobolinsight.core.source.SourcePosition;
 import jp.cobolinsight.core.spi.AnalysisContext;
 
 import java.nio.file.Path;

@@ -57,6 +57,7 @@ public final class TranspileCommand implements Callable<Integer> {
         List<TargetLanguage> languages = parseLanguages(language);
         TranspileRunner.Result result = TranspileRunner.run(new TranspileRunner.Options(
                 inputDir, databaseFile, searchPaths, codepageOverrides, languages, outputDir));
+        // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
         System.out.println(result.summaryJson(outputDir.toString()));
         return result.exitCode();
     }

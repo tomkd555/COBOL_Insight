@@ -14,6 +14,11 @@
 
 import type { CustomMatch, CustomRule } from "../../../shared/rulesFile";
 import { CUSTOM_MATCH_KINDS } from "../../../shared/rulesFile";
+import { emptyMatch, isRecord, stringList, textOf } from "./customRuleValues";
+import { pruned } from "./customRulePruning";
+
+export { emptyMatch, stringList } from "./customRuleValues";
+export { pruned } from "./customRulePruning";
 
 /** `U` followed by 1 to 15 of the characters the engine accepts. */
 const ID_PATTERN = /^U[0-9A-Za-z_-]{1,15}$/;
@@ -72,24 +77,6 @@ export interface CustomRulesParse {
 /** The `error` of a text that parses as JSON to something other than an array of objects. */
 export const NOT_AN_ARRAY = "notAnArray";
 
-/** The default detection of each kind. A new rule and a change of kind both start here. */
-export function emptyMatch(kind: CustomMatch["kind"]): CustomMatch {
-  switch (kind) {
-    case "line":
-      return { kind: "line", regex: "", ignoreCase: false, area: "programArea" };
-    case "statement":
-      return { kind: "statement", verb: [] };
-    default:
-      return {
-        kind: "checked-after",
-        after: { verb: "" },
-        checks: { dataItem: [] },
-        scope: "untilNextMatchingStatement",
-        onEveryPath: false,
-      };
-  }
-}
-
 /** A new definition, with an id that does not collide with the ones already written. */
 export function emptyCustomRule(existing: readonly CustomRule[]): CustomRule {
   const taken = new Set(existing.map(idOf));
@@ -125,23 +112,9 @@ export function hasKnownMatch(rule: CustomRule): boolean {
   return (CUSTOM_MATCH_KINDS as readonly unknown[]).includes(kind);
 }
 
-/** The strings of a list a definition holds; a value of another type reads as an empty list. */
-export function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((each): each is string => typeof each === "string") : [];
-}
-
-/** The text of a field a definition holds, or the empty text where it holds something else. */
-function textOf(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 /** The definition's id as text. A definition typed by hand can hold anything where the id belongs. */
 export function idOf(rule: CustomRule): string {
   return textOf((rule as { id?: unknown }).id);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 /** Text a one-line field shows as it is: absent, or a string with no line break. */
@@ -210,7 +183,7 @@ function optionalChoices(value: unknown, options: readonly string[], asRead: boo
  * the form has no field for are carried across by its edits.
  */
 export function formEditable(rule: CustomRule): boolean {
-  const source = rule as unknown as Record<string, unknown>;
+  const source: Readonly<Record<string, unknown>> = { ...rule };
   const asRead = !fromForm.has(rule);
   if (
     typeof source["id"] !== "string" ||
@@ -296,162 +269,6 @@ export function asWritten(rule: CustomRule): CustomRule {
 /** Writes the `custom` array as the text of the raw pane and of the rule file. */
 export function serialise(defs: readonly CustomRule[]): string {
   return JSON.stringify(defs.map(asWritten), null, 2);
-}
-
-/**
- * A definition the form edited, as the form means it: the optional fields left blank or null are
- * dropped, the texts of lists are trimmed, and a detection of a known kind has its defaults filled
- * in. Every other member is written as it stands: the engine is the validator, and a value coerced
- * here would be a rule rewritten into one that means something else (shared/rulesFile.ts).
- *
- * Writing the empty optionals out would not be harmless: an empty `excludeRegex` matches every line
- * and would silence the rule entirely, and an empty optional string is not always read as "use the
- * default".
- */
-export function pruned(rule: CustomRule): CustomRule {
-  const source = rule as unknown as Record<string, unknown>;
-  const result: Record<string, unknown> = { id: source["id"], name: source["name"] };
-  putText(result, "category", source["category"]);
-  putText(result, "severity", source["severity"]);
-  putList(result, "targets", source["targets"]);
-  putList(result, "commands", source["commands"]);
-  result["message"] = source["message"];
-  putText(result, "summary", source["summary"]);
-  putText(result, "rationale", source["rationale"]);
-  putText(result, "remedy", source["remedy"]);
-  result["match"] = prunedMatch(source["match"]);
-  copyOthers(result, source, KNOWN_MEMBERS);
-  return result as unknown as CustomRule;
-}
-
-/** The members of a definition the form has a field for. */
-const KNOWN_MEMBERS: readonly string[] = [
-  "id",
-  "name",
-  "category",
-  "severity",
-  "targets",
-  "commands",
-  "message",
-  "summary",
-  "rationale",
-  "remedy",
-  "match",
-];
-
-/** Carries across every member the caller did not write itself: the author's, or a newer engine's. */
-function copyOthers(
-  target: Record<string, unknown>,
-  source: Record<string, unknown>,
-  written: readonly string[],
-): void {
-  for (const [key, value] of Object.entries(source)) {
-    if (!written.includes(key)) {
-      // Defined, since assigning to a member named `__proto__` would set the prototype.
-      Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-    }
-  }
-}
-
-function prunedMatch(written: unknown): unknown {
-  if (written === undefined || written === null) {
-    return prunedMatch(emptyMatch("line"));
-  }
-  if (!isRecord(written)) {
-    return written;
-  }
-  if (written["kind"] === "line") {
-    const result: Record<string, unknown> = {
-      kind: "line",
-      regex: written["regex"] ?? "",
-      ignoreCase: written["ignoreCase"] ?? false,
-      area: written["area"] ?? "programArea",
-    };
-    putText(result, "excludeRegex", written["excludeRegex"]);
-    copyOthers(result, written, ["kind", "regex", "ignoreCase", "area", "excludeRegex"]);
-    return result;
-  }
-  if (written["kind"] === "statement") {
-    const result: Record<string, unknown> = {
-      kind: "statement",
-      verb: listAsWritten(written["verb"] ?? []),
-    };
-    putList(result, "missingClause", written["missingClause"]);
-    putText(result, "inParagraph", written["inParagraph"]);
-    copyOthers(result, written, ["kind", "verb", "missingClause", "inParagraph"]);
-    return result;
-  }
-  if (written["kind"] === "checked-after") {
-    const result: Record<string, unknown> = {
-      kind: "checked-after",
-      after: prunedAfter(written["after"]),
-      checks: prunedChecks(written["checks"]),
-      scope: written["scope"] ?? "untilNextMatchingStatement",
-      onEveryPath: written["onEveryPath"] ?? false,
-    };
-    copyOthers(result, written, ["kind", "after", "checks", "scope", "onEveryPath"]);
-    return result;
-  }
-  return written;
-}
-
-function prunedAfter(written: unknown): unknown {
-  if (written === undefined || written === null) {
-    return { verb: "" };
-  }
-  if (!isRecord(written)) {
-    return written;
-  }
-  const result: Record<string, unknown> = { verb: written["verb"] ?? "" };
-  putText(result, "textRegex", written["textRegex"]);
-  copyOthers(result, written, ["verb", "textRegex"]);
-  return result;
-}
-
-function prunedChecks(written: unknown): unknown {
-  if (written === undefined || written === null) {
-    return { dataItem: [] };
-  }
-  if (!isRecord(written)) {
-    return written;
-  }
-  const result: Record<string, unknown> = { dataItem: listAsWritten(written["dataItem"] ?? []) };
-  copyOthers(result, written, ["dataItem"]);
-  return result;
-}
-
-/**
- * Writes an optional member. Blank text and null are left out; a value of any other type is the
- * author's and is written as it stands, for the engine to judge.
- */
-function putText(target: Record<string, unknown>, key: string, value: unknown): void {
-  if (typeof value === "string" ? value.trim() !== "" : value !== undefined && value !== null) {
-    target[key] = value;
-  }
-}
-
-/**
- * Writes an optional list. An empty list and null are left out; a value of another type is written
- * as it stands.
- */
-function putList(target: Record<string, unknown>, key: string, value: unknown): void {
-  const written = listAsWritten(value);
-  if (Array.isArray(written) ? written.length > 0 : written !== undefined && written !== null) {
-    target[key] = written;
-  }
-}
-
-/**
- * A list with its texts trimmed and its blank ones gone, an element of another type left as it
- * stands; a value of another type comes back as it stands.
- */
-function listAsWritten(value: unknown): unknown {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-  return value
-    .map((element: unknown) => (typeof element === "string" ? element.trim() : element))
-    .filter((element) => element !== "");
 }
 
 /**

@@ -77,6 +77,7 @@ public final class LintCommand implements Callable<Integer> {
         }
         Paths.writeString(sarifFile, result.sarifJson());
         Paths.writeString(sqlSarifFile, result.sqlSarifJson());
+        // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
         System.out.println(result.summaryJson(sarifFile.toString(), sqlSarifFile.toString()));
         return result.exitCode();
     }

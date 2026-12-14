@@ -39,6 +39,7 @@ final class RuleOptions {
     RuleSet reportingRuleSet() {
         RuleSet ruleSet = ruleSet();
         for (String error : ruleSet.errors()) {
+            // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
             System.err.println("警告: " + error);
         }
         return ruleSet;

@@ -20,7 +20,6 @@ export interface GraphFilter {
   readonly depth: number;
   /** The node the graph is centred on, or null for the roots. */
   readonly focusId: string | null;
-  /** The label search. A non-empty search replaces the roots with what it matched. */
   readonly search: string;
 }
 

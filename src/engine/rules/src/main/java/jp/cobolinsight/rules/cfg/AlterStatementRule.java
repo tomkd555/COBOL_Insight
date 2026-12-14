@@ -6,13 +6,11 @@ import jp.cobolinsight.core.semantic.CobolSemanticModel;
 import jp.cobolinsight.core.semantic.Procedure;
 import jp.cobolinsight.core.semantic.SimpleStatement;
 import jp.cobolinsight.core.rule.Command;
-import jp.cobolinsight.core.rule.Needs;
 import jp.cobolinsight.core.rule.Rule;
 import jp.cobolinsight.core.rule.RuleCategory;
 import jp.cobolinsight.core.rule.RuleMeta;
 import jp.cobolinsight.core.rule.Technology;
 import jp.cobolinsight.core.source.AssetKind;
-import jp.cobolinsight.core.source.SourcePosition;
 import jp.cobolinsight.core.spi.AnalysisContext;
 
 import java.util.ArrayList;

@@ -176,8 +176,6 @@ public final class Pipelines {
         return needs;
     }
 
-    // ---- scan result assembly ----
-
     private static ScanOutcome outcomeOf(SourceSet s) {
         Persist.Outcome outcome = s.artifact(Persist.Outcome.class).orElseThrow();
         LinkResult link = s.artifact(LinkResult.class).orElseThrow();

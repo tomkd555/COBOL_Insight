@@ -11,7 +11,6 @@ import jp.cobolinsight.core.rule.Technology;
 import jp.cobolinsight.core.semantic.CobolSemanticModel;
 import jp.cobolinsight.core.semantic.EmbeddedBlock;
 import jp.cobolinsight.core.source.AssetKind;
-import jp.cobolinsight.core.source.SourcePosition;
 import jp.cobolinsight.core.spi.AnalysisContext;
 import jp.cobolinsight.rules.sql.Db2Schema.Column;
 import jp.cobolinsight.rules.sql.Db2Schema.Pair;

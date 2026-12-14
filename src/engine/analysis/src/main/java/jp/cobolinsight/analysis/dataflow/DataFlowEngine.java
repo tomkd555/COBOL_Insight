@@ -80,8 +80,6 @@ public final class DataFlowEngine {
         return new DataFlowFacts(flows);
     }
 
-    // ---- Reaching definitions (forward, may) ----
-
     private static Map<CfgNode, Set<Definition>> reachingDefinitions(ControlFlowGraph cfg,
             Map<CfgNode, DefUse> defUseByNode, Set<String> uninitVars,
             Map<String, Set<String>> subordinatesByGroup) {
@@ -141,8 +139,6 @@ public final class DataFlowEngine {
         return expanded;
     }
 
-    // ---- Taint tracking (forward, may) ----
-
     private static Map<CfgNode, Set<TaintFact>> taint(ControlFlowGraph cfg,
             Map<CfgNode, DefUse> defUseByNode, Map<CfgNode, Set<String>> externalSourceByNode,
             Set<String> alwaysTainted) {
@@ -184,8 +180,6 @@ public final class DataFlowEngine {
         });
     }
 
-    // ---- Liveness (backward, may) ----
-
     private static Map<CfgNode, Set<String>> liveness(ControlFlowGraph cfg,
             Map<CfgNode, DefUse> defUseByNode) {
         return WorklistSolver.solve(cfg, WorklistSolver.Direction.BACKWARD, Set.of(), (node, out) -> {
@@ -196,8 +190,6 @@ public final class DataFlowEngine {
             return in;
         });
     }
-
-    // ---- Extracting the variable set ----
 
     /** Items without a VALUE clause are candidates for uninitialized status. They become the targets for which a synthetic definition is created at entry. */
     private static Set<String> uninitializedVariables(CobolSemanticModel model) {

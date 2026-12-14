@@ -58,8 +58,6 @@ final class Db2Schema {
     record Target(String host, String indicator) {
     }
 
-    // ---- blocks ----
-
     static List<EmbeddedBlock> sqlBlocks(CobolSemanticModel model) {
         List<EmbeddedBlock> blocks = new ArrayList<>();
         for (EmbeddedBlock block : model.embeddedBlocks()) {
@@ -109,8 +107,6 @@ final class Db2Schema {
         }
         return block.range().start().line();
     }
-
-    // ---- DCLGEN ----
 
     /** The DECLARE TABLE column lists of the program, keyed by the unqualified table name in upper case. */
     static Map<String, List<Column>> tables(List<EmbeddedBlock> blocks) {
@@ -165,8 +161,6 @@ final class Db2Schema {
         }
         return null;
     }
-
-    // ---- clauses ----
 
     /** The select list of a query, split into its entries. Empty when there is no SELECT. */
     static List<String> selectList(String query) {
@@ -373,8 +367,6 @@ final class Db2Schema {
     static boolean isPlainColumn(String entry) {
         return PLAIN_COLUMN.matcher(entry).matches();
     }
-
-    // ---- text scanning ----
 
     /** Splits on commas that sit outside every parenthesis. */
     static List<String> splitTopLevel(String text) {

@@ -255,6 +255,132 @@ function followActiveTab(state: WorkbenchState): WorkbenchState {
 
 export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
   switch (action.type) {
+    case "SELECT":
+      // Focusing a row selects it, and the keyboard both moves and focuses, so the same row is
+      // selected twice per keypress. Standing still keeps the command list from being rebuilt.
+      if (
+        state.selection?.path === action.selection?.path &&
+        state.selection?.kind === action.selection?.kind
+      ) {
+        return state;
+      }
+      return { ...state, selection: action.selection };
+
+    case "SET_DRAFT": {
+      const current = state.drafts[action.id];
+      if (action.draft === null) {
+        return current === undefined
+          ? state
+          : { ...state, drafts: withoutDraft(state.drafts, action.id) };
+      }
+      return current === action.draft
+        ? state
+        : { ...state, drafts: { ...state.drafts, [action.id]: action.draft } };
+    }
+
+    case "SET_PARAGRAPH": {
+      const current = paragraphChoiceOf(state, action.id);
+      const root = action.root === undefined ? current.root : action.root;
+      const shown = action.shown === undefined ? current.shown : action.shown;
+      return root === current.root && shown === current.shown
+        ? state
+        : { ...state, paragraphs: { ...state.paragraphs, [action.id]: { root, shown } } };
+    }
+
+    case "TOGGLE_SIDE":
+    case "SHOW_SIDE":
+    case "SET_SIDE_WIDTH":
+    case "TOGGLE_PANEL":
+    case "SHOW_PANEL":
+    case "SET_PANEL_HEIGHT":
+    case "RESTORE_SIZES":
+      return layoutReducer(state, action);
+
+    case "OPEN_TAB":
+    case "CLOSE_TAB":
+    case "CLOSE_ALL_TABS":
+    case "ACTIVATE_TAB":
+    case "STEP_TAB":
+      return tabsReducer(state, action);
+
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
+}
+
+/** The actions that show, hide and size the side bar and the panel. */
+type LayoutAction = Extract<
+  WorkbenchAction,
+  {
+    type:
+      | "TOGGLE_SIDE"
+      | "SHOW_SIDE"
+      | "SET_SIDE_WIDTH"
+      | "TOGGLE_PANEL"
+      | "SHOW_PANEL"
+      | "SET_PANEL_HEIGHT"
+      | "RESTORE_SIZES";
+  }
+>;
+
+/** The layout of the workbench: which side view and panel show, and their sizes. */
+function layoutReducer(state: WorkbenchState, action: LayoutAction): WorkbenchState {
+  switch (action.type) {
+    case "TOGGLE_SIDE":
+      return { ...state, sideVisible: !state.sideVisible };
+
+    case "SHOW_SIDE":
+      // Choosing the current view again collapses the side bar, as the activity bar does.
+      return state.sideVisible && state.sideView === action.view
+        ? { ...state, sideVisible: false }
+        : { ...state, sideVisible: true, sideView: action.view };
+
+    case "SET_SIDE_WIDTH":
+      return { ...state, sideWidth: action.width };
+
+    case "TOGGLE_PANEL":
+      return { ...state, panelVisible: !state.panelVisible };
+
+    case "SHOW_PANEL":
+      return state.panelVisible && state.panelView === action.view
+        ? { ...state, panelVisible: false }
+        : { ...state, panelVisible: true, panelView: action.view };
+
+    case "SET_PANEL_HEIGHT":
+      return { ...state, panelHeight: action.height };
+
+    case "RESTORE_SIZES":
+      return {
+        ...state,
+        sideWidth: Math.max(SIDE_LIMITS.min, Math.round(action.sideWidth ?? state.sideWidth)),
+        panelHeight: Math.max(PANEL_LIMITS.min, Math.round(action.panelHeight ?? state.panelHeight)),
+      };
+
+    default: {
+      const exhaustive: never = action;
+      return exhaustive;
+    }
+  }
+}
+
+/** The actions that open, close and move between tabs. */
+type TabAction = Extract<
+  WorkbenchAction,
+  {
+    type:
+      | "OPEN_TAB"
+      | "CLOSE_TAB"
+      | "CLOSE_ALL_TABS"
+      | "ACTIVATE_TAB"
+      | "STEP_TAB";
+  }
+>;
+
+/** The tabs: opening, closing, activating and stepping through them. */
+function tabsReducer(state: WorkbenchState, action: TabAction): WorkbenchState {
+  switch (action.type) {
     case "OPEN_TAB": {
       const existing = state.tabs.find((tab) => tab.id === action.tab.id);
       if (existing === undefined) {
@@ -297,17 +423,6 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       // The selection goes with them: that path names nothing in the folder being opened.
       return { ...state, tabs: [], activeTabId: null, drafts: {}, paragraphs: {}, selection: null };
 
-    case "SELECT":
-      // Focusing a row selects it, and the keyboard both moves and focuses, so the same row is
-      // selected twice per keypress. Standing still keeps the command list from being rebuilt.
-      if (
-        state.selection?.path === action.selection?.path &&
-        state.selection?.kind === action.selection?.kind
-      ) {
-        return state;
-      }
-      return { ...state, selection: action.selection };
-
     case "ACTIVATE_TAB":
       return state.tabs.some((tab) => tab.id === action.id)
         ? followActiveTab({ ...state, activeTabId: action.id })
@@ -322,57 +437,6 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       const next = (Math.max(current, 0) + action.step + state.tabs.length) % state.tabs.length;
       return followActiveTab({ ...state, activeTabId: state.tabs[next].id });
     }
-
-    case "SET_DRAFT": {
-      const current = state.drafts[action.id];
-      if (action.draft === null) {
-        return current === undefined
-          ? state
-          : { ...state, drafts: withoutDraft(state.drafts, action.id) };
-      }
-      return current === action.draft
-        ? state
-        : { ...state, drafts: { ...state.drafts, [action.id]: action.draft } };
-    }
-
-    case "SET_PARAGRAPH": {
-      const current = paragraphChoiceOf(state, action.id);
-      const root = action.root === undefined ? current.root : action.root;
-      const shown = action.shown === undefined ? current.shown : action.shown;
-      return root === current.root && shown === current.shown
-        ? state
-        : { ...state, paragraphs: { ...state.paragraphs, [action.id]: { root, shown } } };
-    }
-
-    case "TOGGLE_SIDE":
-      return { ...state, sideVisible: !state.sideVisible };
-
-    case "SHOW_SIDE":
-      // Choosing the current view again collapses the side bar, as the activity bar does.
-      return state.sideVisible && state.sideView === action.view
-        ? { ...state, sideVisible: false }
-        : { ...state, sideVisible: true, sideView: action.view };
-
-    case "SET_SIDE_WIDTH":
-      return { ...state, sideWidth: action.width };
-
-    case "TOGGLE_PANEL":
-      return { ...state, panelVisible: !state.panelVisible };
-
-    case "SHOW_PANEL":
-      return state.panelVisible && state.panelView === action.view
-        ? { ...state, panelVisible: false }
-        : { ...state, panelVisible: true, panelView: action.view };
-
-    case "SET_PANEL_HEIGHT":
-      return { ...state, panelHeight: action.height };
-
-    case "RESTORE_SIZES":
-      return {
-        ...state,
-        sideWidth: Math.max(SIDE_LIMITS.min, Math.round(action.sideWidth ?? state.sideWidth)),
-        panelHeight: Math.max(PANEL_LIMITS.min, Math.round(action.panelHeight ?? state.panelHeight)),
-      };
 
     default: {
       const exhaustive: never = action;

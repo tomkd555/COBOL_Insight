@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type {
   LineMapEntry,
+  TranslateRequest,
   TranspileGeneratedFile,
   TranspileLanguage,
 } from "../../../../shared/ipc";
@@ -93,73 +94,17 @@ export function TranspilePane({ path }: TranspilePaneProps): ReactElement {
     const key = `${inputDir}|${project.runId}|${project.staleWrites}|${outDir}|${copybookPaths.join("|")}|${JSON.stringify(codepageOverrides)}`;
     void (async () => {
       try {
-        let entry = translation;
-        if (entry === null || entry.key !== key) {
-          const done = viewRun(() =>
-            api().run({
-              subcommand: "translate",
-              request: {
-                inputDir,
-                copybookPaths: [...copybookPaths],
-                codepageOverrides,
-                db: dbPath,
-                language: "both",
-                outDir,
-              },
-            }),
-          ).then((finished) => {
-            const crashed = engineFailure(finished);
-            if (crashed !== null) {
-              throw new Error(crashed);
-            }
-          });
-          const built = { key, done };
-          entry = built;
-          translation = built;
-          // After a run that failed the out directory still holds the translation of the run before
-          // it, which reading it now would present as this one's. The entry is dropped, so a later
-          // mount tries again.
-          done.catch(() => {
-            if (translation === built) {
-              translation = null;
-            }
-          });
-        }
-        await entry.done;
-        // The source editor already decoded this asset when its tab was opened; reading that spares
-        // a second engine launch for text this view only shows, never edits.
-        const opened = openDocument(sourceTabId(path));
-        // The override the scan and the lint read the file in; without one the engine reads the
-        // codepage the scan recorded.
-        const decoded =
-          opened !== null
-            ? null
-            : await api().decode({
-                baseDir: inputDir,
-                path,
-                db: dbPath,
-                codepage: codepageOverrides[path] || undefined,
-              });
-        const cobolText = opened?.text ?? decoded?.text ?? "";
-        const decodeError = opened !== null ? "" : (decoded?.error ?? "");
-        const artifacts = await api().readTranspile({ outDir, dbPath, cobolRelPath: path });
+        await translationFor(key, {
+          inputDir,
+          copybookPaths: [...copybookPaths],
+          codepageOverrides,
+          db: dbPath,
+          language: "both",
+          outDir,
+        }).done;
+        const next = await readTranslation(inputDir, dbPath, outDir, path, codepageOverrides);
         if (cancelled) return;
-        if (decodeError !== "") {
-          setLoad({ status: "error", message: decodeError });
-          return;
-        }
-        setLoad(
-          artifacts.files.length === 0
-            ? { status: "empty" }
-            : {
-                status: "ready",
-                artifacts: {
-                  cobol: cobolText,
-                  files: artifacts.files,
-                  lineMap: artifacts.lineMap,
-                },
-              },
-        );
+        setLoad(next);
       } catch (error: unknown) {
         if (!cancelled) setLoad({ status: "error", message: errorMessage(error) });
       }
@@ -261,5 +206,83 @@ export function TranspilePane({ path }: TranspilePaneProps): ReactElement {
         />
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The translation for a key: the one under way or made already, or a new engine run. The run
+ * translates into both languages, so a change of language reads the files it wrote.
+ */
+function translationFor(
+  key: string,
+  request: TranslateRequest,
+): { readonly key: string; readonly done: Promise<void> } {
+  let entry = translation;
+  if (entry === null || entry.key !== key) {
+    const done = viewRun(() =>
+      api().run({
+        subcommand: "translate",
+        request,
+      }),
+    ).then((finished) => {
+      const crashed = engineFailure(finished);
+      if (crashed !== null) {
+        throw new Error(crashed);
+      }
+    });
+    const built = { key, done };
+    entry = built;
+    translation = built;
+    // After a run that failed the out directory still holds the translation of the run before
+    // it, which reading it now would present as this one's. The entry is dropped, so a later
+    // mount tries again.
+    done.catch(() => {
+      if (translation === built) {
+        translation = null;
+      }
+    });
+  }
+  return entry;
+}
+
+/** The COBOL of the asset beside the files its translation wrote, or why they cannot be shown. */
+async function readTranslation(
+  inputDir: string,
+  dbPath: string,
+  outDir: string,
+  path: string,
+  codepageOverrides: Readonly<Record<string, string>>,
+): Promise<Load> {
+  // The source editor already decoded this asset when its tab was opened; reading that spares
+  // a second engine launch for text this view only shows, never edits.
+  const opened = openDocument(sourceTabId(path));
+  // The override the scan and the lint read the file in; without one the engine reads the
+  // codepage the scan recorded.
+  const decoded =
+    opened !== null
+      ? null
+      : await api().decode({
+          baseDir: inputDir,
+          path,
+          db: dbPath,
+          codepage: codepageOverrides[path] || undefined,
+        });
+  const cobolText = opened?.text ?? decoded?.text ?? "";
+  const decodeError = opened !== null ? "" : (decoded?.error ?? "");
+  const artifacts = await api().readTranspile({ outDir, dbPath, cobolRelPath: path });
+  if (decodeError !== "") {
+    return { status: "error", message: decodeError };
+  }
+  return (
+    artifacts.files.length === 0
+      ? { status: "empty" }
+      : {
+          status: "ready",
+          artifacts: {
+            cobol: cobolText,
+            files: artifacts.files,
+            lineMap: artifacts.lineMap,
+          },
+        }
   );
 }

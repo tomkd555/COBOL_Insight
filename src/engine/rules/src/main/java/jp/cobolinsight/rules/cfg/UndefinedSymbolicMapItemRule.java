@@ -6,7 +6,6 @@ import jp.cobolinsight.core.bms.BmsMapset;
 import jp.cobolinsight.core.finding.Finding;
 import jp.cobolinsight.core.finding.Severity;
 import jp.cobolinsight.core.rule.Command;
-import jp.cobolinsight.core.rule.Needs;
 import jp.cobolinsight.core.rule.Rule;
 import jp.cobolinsight.core.rule.RuleCategory;
 import jp.cobolinsight.core.rule.RuleMeta;
@@ -15,7 +14,6 @@ import jp.cobolinsight.core.semantic.CobolSemanticModel;
 import jp.cobolinsight.core.semantic.DataItem;
 import jp.cobolinsight.core.semantic.Procedure;
 import jp.cobolinsight.core.source.AssetKind;
-import jp.cobolinsight.core.source.SourcePosition;
 import jp.cobolinsight.core.spi.AnalysisContext;
 
 import java.util.ArrayList;

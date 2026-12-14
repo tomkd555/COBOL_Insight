@@ -1,9 +1,10 @@
+import { type ColumnRuler, clipColumns, columnRuler, displayWidth } from "../../model/importModel";
+import type { ScreenPaste } from "../../model/screenTypes";
 import { useId, useMemo, useState, type ReactElement } from "react";
 import { text } from "../../i18n/text";
 import { api, errorMessage } from "../../api";
 import { Modal } from "../../ui/Modal";
 import { importDirSegments, importFileName, importRelPath } from "../../../../shared/importPath";
-import { clipColumns, columnRuler, displayWidth } from "../../model/importModel";
 import { RECORD_COLUMNS } from "../../model/columns";
 import { normalizeScreenPaste, type PanelKind } from "../../model/pasteScreen";
 import { useProjectDispatch } from "../../state/projectStore";
@@ -158,195 +159,294 @@ export function ImportDialog({ inputDir, onClose }: ImportDialogProps): ReactEle
       wide
     >
       <div className="ci-import">
-        <div className="ci-import__form">
-          {pending.kind === "error" ? (
-            <p className="ci-strip ci-strip--error" role="alert">
-              {pending.message}
-            </p>
-          ) : null}
-          {pending.kind === "saved" ? (
-            <p className="ci-strip ci-strip--ok" role="status" data-testid="import-saved">
-              {text.import.saved(pending.relPath, pending.lineCount)}
-            </p>
-          ) : null}
-          {pending.kind === "confirm" ? (
-            <div className="ci-strip ci-strip--error" data-testid="import-confirm">
-              <p role="alert">{text.import.exists(pending.relPath)}</p>
-              <button
-                type="button"
-                className="ci-button ci-button--danger"
-                onClick={() => save(true)}
-                data-testid="import-overwrite"
-              >
-                {text.import.overwrite}
-              </button>
-            </div>
-          ) : null}
+        <ImportForm pending={pending} save={save} destDir={destDir} setDestDir={setDestDir} edited={edited} dirUsable={dirUsable} dirErrorId={dirErrorId} fileName={fileName} setFileName={setFileName} nameRefused={nameRefused} nameMissing={nameMissing} nameErrorId={nameErrorId} relPath={relPath} kind={kind} setKind={setKind} panel={panel} columnFromText={columnFromText} setColumnFromText={setColumnFromText} columnToText={columnToText} setColumnToText={setColumnToText} columnsValid={columnsValid} columnsTyped={columnsTyped} />
 
-          <label className="ci-form__field">
-            <span className="ci-form__label">{text.import.destDir}</span>
-            <input
-              className="ci-input"
-              placeholder={text.import.destDirPlaceholder}
-              value={destDir}
-              onChange={(event) => {
-                setDestDir(event.target.value);
-                edited();
-              }}
-              aria-invalid={!dirUsable}
-              aria-describedby={dirUsable ? undefined : dirErrorId}
-              data-testid="import-destdir"
-            />
-            {dirUsable ? null : (
-              <span className="ci-form__error" id={dirErrorId}>
-                {text.import.destDirInvalid}
-              </span>
-            )}
-          </label>
-
-          <label className="ci-form__field">
-            <span className="ci-form__label">{text.import.fileName}</span>
-            <input
-              className="ci-input"
-              placeholder={text.import.fileNamePlaceholder}
-              value={fileName}
-              onChange={(event) => {
-                setFileName(event.target.value);
-                edited();
-              }}
-              aria-invalid={nameRefused}
-              aria-describedby={nameRefused || nameMissing ? nameErrorId : undefined}
-              data-testid="import-filename"
-            />
-            {/* Each field carries its own error, and 保存 stays off until both hold. The destination
-                is stated where it differs from the name just typed. */}
-            {nameRefused ? (
-              <span className="ci-form__error" id={nameErrorId}>
-                {text.import.fileNameInvalid}
-              </span>
-            ) : nameMissing ? (
-              <span className="ci-form__note" id={nameErrorId} data-testid="import-name-required">
-                {text.import.fileNameRequired}
-              </span>
-            ) : relPath === null || relPath === fileName ? null : (
-              <span className="ci-form__note">{text.import.destination(relPath)}</span>
-            )}
-          </label>
-
-          <label className="ci-form__field">
-            <span className="ci-form__label">{text.import.kind}</span>
-            <select
-              className="ci-select"
-              value={kind}
-              onChange={(event) => {
-                setKind(event.target.value as KindChoice);
-                edited();
-              }}
-              data-testid="import-kind"
-            >
-              <option value="auto">{text.import.kindAuto}</option>
-              {PANEL_KINDS.map((each) => (
-                <option key={each} value={each}>
-                  {text.import.kindName[each]}
-                </option>
-              ))}
-              <option value="manual">{text.import.kindManual}</option>
-            </select>
-          </label>
-
-          {panel === null ? (
-            <div className="ci-form__field">
-              <span className="ci-form__label">{text.import.columns}</span>
-              <div className="ci-import__columns">
-                <label className="ci-form__field">
-                  <span className="ci-form__label">{text.import.columnFrom}</span>
-                  <input
-                    className="ci-input"
-                    type="number"
-                    min={MIN_COLUMN}
-                    max={MAX_COLUMN}
-                    value={columnFromText}
-                    onChange={(event) => {
-                      setColumnFromText(event.target.value);
-                      edited();
-                    }}
-                    data-testid="import-column-from"
-                  />
-                </label>
-                <label className="ci-form__field">
-                  <span className="ci-form__label">{text.import.columnTo}</span>
-                  <input
-                    className="ci-input"
-                    type="number"
-                    min={MIN_COLUMN}
-                    max={MAX_COLUMN}
-                    value={columnToText}
-                    onChange={(event) => {
-                      setColumnToText(event.target.value);
-                      edited();
-                    }}
-                    data-testid="import-column-to"
-                  />
-                </label>
-              </div>
-              {columnsValid ? null : (
-                <span className="ci-form__error">
-                  {columnsTyped
-                    ? text.import.columnsInvalid
-                    : text.import.columnsRequired(MIN_COLUMN, MAX_COLUMN)}
-                </span>
-              )}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="ci-import__body">
-          <label className="ci-form__field">
-            <span className="ci-form__label">{text.import.paste}</span>
-            <textarea
-              className="ci-import__paste"
-              spellCheck={false}
-              value={pasted}
-              onChange={(event) => {
-                setPasted(event.target.value);
-                edited();
-              }}
-              data-testid="import-paste"
-            />
-          </label>
-          <span className="ci-form__label">{text.import.preview}</span>
-          {lines.length === 0 ? null : (
-            <pre className="ci-import__preview" data-testid="import-preview">
-              {`${ruler.tens}\n${ruler.ones}\n${lines.join("\n")}`}
-            </pre>
-          )}
-          <span className="ci-form__note">{text.import.lineCount(lines.length)}</span>
-          {kind === "auto" && panel === null && lines.length > 0 ? (
-            <span className="ci-form__note" data-testid="import-read-plain">
-              {text.import.readPlain}
-            </span>
-          ) : null}
-          {panel === null || lines.length === 0 ? null : (
-            <span className="ci-form__note" data-testid="import-read">
-              {text.import.read(
-                text.import.kindName[panel.kind as PanelKind],
-                panel.removed.chrome,
-                panel.removed.duplicates,
-              )}
-            </span>
-          )}
-          {panel !== null && panel.conflicts > 0 ? (
-            <span className="ci-form__error" role="status" data-testid="import-conflicts">
-              {text.import.conflicts(panel.conflicts)}
-            </span>
-          ) : null}
-          {panel !== null && panel.hidden > 0 ? (
-            <span className="ci-form__error" role="status" data-testid="import-hidden">
-              {text.import.hidden(panel.hidden)}
-            </span>
-          ) : null}
-        </div>
+        <ImportPreview pasted={pasted} setPasted={setPasted} edited={edited} lines={lines} ruler={ruler} kind={kind} panel={panel} />
       </div>
     </Modal>
+  );
+}
+
+/** The pasted text and the source lines read out of it. */
+function ImportPreview({
+  pasted,
+  setPasted,
+  edited,
+  lines,
+  ruler,
+  kind,
+  panel,
+}: {
+  pasted: string;
+  setPasted: React.Dispatch<React.SetStateAction<string>>;
+  edited: () => void;
+  lines: string[];
+  ruler: ColumnRuler;
+  kind: KindChoice;
+  panel: ScreenPaste | null;
+}): ReactElement {
+  return (
+    <div className="ci-import__body">
+      <label className="ci-form__field">
+        <span className="ci-form__label">{text.import.paste}</span>
+        <textarea
+          className="ci-import__paste"
+          spellCheck={false}
+          value={pasted}
+          onChange={(event) => {
+            setPasted(event.target.value);
+            edited();
+          }}
+          data-testid="import-paste"
+        />
+      </label>
+      <span className="ci-form__label">{text.import.preview}</span>
+      {lines.length === 0 ? null : (
+        <pre className="ci-import__preview" data-testid="import-preview">
+          {`${ruler.tens}\n${ruler.ones}\n${lines.join("\n")}`}
+        </pre>
+      )}
+      <span className="ci-form__note">{text.import.lineCount(lines.length)}</span>
+      {kind === "auto" && panel === null && lines.length > 0 ? (
+        <span className="ci-form__note" data-testid="import-read-plain">
+          {text.import.readPlain}
+        </span>
+      ) : null}
+      {panel === null || lines.length === 0 ? null : (
+        <span className="ci-form__note" data-testid="import-read">
+          {text.import.read(
+            text.import.kindName[panel.kind as PanelKind],
+            panel.removed.chrome,
+            panel.removed.duplicates,
+          )}
+        </span>
+      )}
+      {panel !== null && panel.conflicts > 0 ? (
+        <span className="ci-form__error" role="status" data-testid="import-conflicts">
+          {text.import.conflicts(panel.conflicts)}
+        </span>
+      ) : null}
+      {panel !== null && panel.hidden > 0 ? (
+        <span className="ci-form__error" role="status" data-testid="import-hidden">
+          {text.import.hidden(panel.hidden)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** The screen kind's column range: where the source starts and ends in the pasted rows. */
+function ImportColumns({
+  columnFromText,
+  setColumnFromText,
+  edited,
+  columnToText,
+  setColumnToText,
+  columnsValid,
+  columnsTyped,
+}: {
+  columnFromText: string;
+  setColumnFromText: React.Dispatch<React.SetStateAction<string>>;
+  edited: () => void;
+  columnToText: string;
+  setColumnToText: React.Dispatch<React.SetStateAction<string>>;
+  columnsValid: boolean;
+  columnsTyped: boolean;
+}): ReactElement {
+  return (
+    <div className="ci-form__field">
+      <span className="ci-form__label">{text.import.columns}</span>
+      <div className="ci-import__columns">
+        <label className="ci-form__field">
+          <span className="ci-form__label">{text.import.columnFrom}</span>
+          <input
+            className="ci-input"
+            type="number"
+            min={MIN_COLUMN}
+            max={MAX_COLUMN}
+            value={columnFromText}
+            onChange={(event) => {
+              setColumnFromText(event.target.value);
+              edited();
+            }}
+            data-testid="import-column-from"
+          />
+        </label>
+        <label className="ci-form__field">
+          <span className="ci-form__label">{text.import.columnTo}</span>
+          <input
+            className="ci-input"
+            type="number"
+            min={MIN_COLUMN}
+            max={MAX_COLUMN}
+            value={columnToText}
+            onChange={(event) => {
+              setColumnToText(event.target.value);
+              edited();
+            }}
+            data-testid="import-column-to"
+          />
+        </label>
+      </div>
+      {columnsValid ? null : (
+        <span className="ci-form__error">
+          {columnsTyped
+            ? text.import.columnsInvalid
+            : text.import.columnsRequired(MIN_COLUMN, MAX_COLUMN)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The import's fields: the folder, the file name, the asset kind and the screen kind, with what the save said. */
+function ImportForm({
+  pending,
+  save,
+  destDir,
+  setDestDir,
+  edited,
+  dirUsable,
+  dirErrorId,
+  fileName,
+  setFileName,
+  nameRefused,
+  nameMissing,
+  nameErrorId,
+  relPath,
+  kind,
+  setKind,
+  panel,
+  columnFromText,
+  setColumnFromText,
+  columnToText,
+  setColumnToText,
+  columnsValid,
+  columnsTyped,
+}: {
+  pending: Status;
+  save: (overwrite: boolean) => void;
+  destDir: string;
+  setDestDir: React.Dispatch<React.SetStateAction<string>>;
+  edited: () => void;
+  dirUsable: boolean;
+  dirErrorId: string;
+  fileName: string;
+  setFileName: React.Dispatch<React.SetStateAction<string>>;
+  nameRefused: boolean;
+  nameMissing: boolean;
+  nameErrorId: string;
+  relPath: string | null;
+  kind: KindChoice;
+  setKind: React.Dispatch<React.SetStateAction<KindChoice>>;
+  panel: ScreenPaste | null;
+  columnFromText: string;
+  setColumnFromText: React.Dispatch<React.SetStateAction<string>>;
+  columnToText: string;
+  setColumnToText: React.Dispatch<React.SetStateAction<string>>;
+  columnsValid: boolean;
+  columnsTyped: boolean;
+}): ReactElement {
+  return (
+    <div className="ci-import__form">
+      {pending.kind === "error" ? (
+        <p className="ci-strip ci-strip--error" role="alert">
+          {pending.message}
+        </p>
+      ) : null}
+      {pending.kind === "saved" ? (
+        <p className="ci-strip ci-strip--ok" role="status" data-testid="import-saved">
+          {text.import.saved(pending.relPath, pending.lineCount)}
+        </p>
+      ) : null}
+      {pending.kind === "confirm" ? (
+        <div className="ci-strip ci-strip--error" data-testid="import-confirm">
+          <p role="alert">{text.import.exists(pending.relPath)}</p>
+          <button
+            type="button"
+            className="ci-button ci-button--danger"
+            onClick={() => save(true)}
+            data-testid="import-overwrite"
+          >
+            {text.import.overwrite}
+          </button>
+        </div>
+      ) : null}
+    
+      <label className="ci-form__field">
+        <span className="ci-form__label">{text.import.destDir}</span>
+        <input
+          className="ci-input"
+          placeholder={text.import.destDirPlaceholder}
+          value={destDir}
+          onChange={(event) => {
+            setDestDir(event.target.value);
+            edited();
+          }}
+          aria-invalid={!dirUsable}
+          aria-describedby={dirUsable ? undefined : dirErrorId}
+          data-testid="import-destdir"
+        />
+        {dirUsable ? null : (
+          <span className="ci-form__error" id={dirErrorId}>
+            {text.import.destDirInvalid}
+          </span>
+        )}
+      </label>
+    
+      <label className="ci-form__field">
+        <span className="ci-form__label">{text.import.fileName}</span>
+        <input
+          className="ci-input"
+          placeholder={text.import.fileNamePlaceholder}
+          value={fileName}
+          onChange={(event) => {
+            setFileName(event.target.value);
+            edited();
+          }}
+          aria-invalid={nameRefused}
+          aria-describedby={nameRefused || nameMissing ? nameErrorId : undefined}
+          data-testid="import-filename"
+        />
+        {/* Each field carries its own error, and 保存 stays off until both hold. The destination
+            is stated where it differs from the name just typed. */}
+        {nameRefused ? (
+          <span className="ci-form__error" id={nameErrorId}>
+            {text.import.fileNameInvalid}
+          </span>
+        ) : nameMissing ? (
+          <span className="ci-form__note" id={nameErrorId} data-testid="import-name-required">
+            {text.import.fileNameRequired}
+          </span>
+        ) : relPath === null || relPath === fileName ? null : (
+          <span className="ci-form__note">{text.import.destination(relPath)}</span>
+        )}
+      </label>
+    
+      <label className="ci-form__field">
+        <span className="ci-form__label">{text.import.kind}</span>
+        <select
+          className="ci-select"
+          value={kind}
+          onChange={(event) => {
+            setKind(event.target.value as KindChoice);
+            edited();
+          }}
+          data-testid="import-kind"
+        >
+          <option value="auto">{text.import.kindAuto}</option>
+          {PANEL_KINDS.map((each) => (
+            <option key={each} value={each}>
+              {text.import.kindName[each]}
+            </option>
+          ))}
+          <option value="manual">{text.import.kindManual}</option>
+        </select>
+      </label>
+    
+      {panel === null ? (
+        <ImportColumns columnFromText={columnFromText} setColumnFromText={setColumnFromText} edited={edited} columnToText={columnToText} setColumnToText={setColumnToText} columnsValid={columnsValid} columnsTyped={columnsTyped} />
+      ) : null}
+    </div>
   );
 }

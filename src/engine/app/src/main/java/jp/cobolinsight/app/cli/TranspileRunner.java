@@ -136,8 +136,6 @@ public final class TranspileRunner {
                 ExitCodes.fromFindings(findings));
     }
 
-    // ---- Writing the generated files ----
-
     private static void writeGenerated(Path outputDir, GeneratedFile generated) {
         try {
             Files.createDirectories(outputDir);
@@ -147,8 +145,6 @@ public final class TranspileRunner {
             throw new UncheckedIOException(e);
         }
     }
-
-    // ---- Persistence (SOURCE registration and LINE_MAP writing) ----
 
     /**
      * Get-or-creates the main program and copybooks in SOURCE (an id is kept if the path already
@@ -204,6 +200,7 @@ public final class TranspileRunner {
         for (LineMappingEntry entry : entries) {
             Long sourceId = idByFileName.get(entry.cobolSourceId());
             if (sourceId == null) {
+                // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
                 System.err.println("警告: 行対応の由来の原始プログラムを SOURCE に特定できないため保存しません: "
                         + entry.cobolSourceId() + " (" + entry.anchorId() + ")");
                 continue;

@@ -21,10 +21,10 @@ import java.util.List;
  * expression, plus a LIKE with a leading %. (b) a comparison in a WHERE clause or JOIN
  * condition where either side wraps a column in a function call or CAST. Both are judged
  * from the predicate lists computed by sql-frontend, and the offending location is shown
- * with text restored to the original data names. (b) used to be a separate rule, S003, up
- * through V2, but it is the same finding for the same reason — wrapping a column in a
- * function defeats the index — and a function applied on the left side hit both lists,
- * reporting the same location twice.
+ * with text restored to the original data names. Both messages share one rule because they
+ * state the same finding for the same reason (wrapping a column in a function defeats the
+ * index), and a function applied on the left side appears in both lists, so separate rules
+ * would report the same location twice.
  */
 public final class NonSargablePredicateRule implements Rule {
 

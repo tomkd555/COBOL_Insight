@@ -44,6 +44,7 @@ public final class ReportCommand implements Callable<Integer> {
                 new ReportRunner.Options(databaseFile, sarifFile, sqlSarifFile));
         Paths.writeString(htmlFile, result.html());
         Paths.writeString(textFile, result.text());
+        // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
         System.out.println(result.summaryJson(htmlFile.toString(), textFile.toString()));
         return result.exitCode();
     }

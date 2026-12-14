@@ -64,8 +64,6 @@ public final class CustomRules {
         };
     }
 
-    // ---- line ----
-
     private static Rule lineRule(Map<String, Object> object, Map<String, Object> match, String id,
             String name, String message, Set<AssetKind> targets) {
         String regex = requireString(match, "regex");
@@ -107,8 +105,6 @@ public final class CustomRules {
         return out.toString();
     }
 
-    // ---- statement ----
-
     private static Rule statementRule(Map<String, Object> object, Map<String, Object> match,
             String id, String name, String message, Set<AssetKind> targets) {
         List<String> verbs = requireStrings(match, "verb").stream()
@@ -141,8 +137,6 @@ public final class CustomRules {
         }
         return out.toString();
     }
-
-    // ---- checked-after ----
 
     private static Rule checkedAfterRule(Map<String, Object> object, Map<String, Object> match,
             String id, String name, String message, Set<AssetKind> targets) {
@@ -215,8 +209,6 @@ public final class CustomRules {
         return items;
     }
 
-    // ---- shared ----
-
     private static RuleMeta metaOf(Map<String, Object> object, String id, String name,
             Set<AssetKind> targets, String defaultSummary, String detection, Set<Needs> needs) {
         return RuleMeta.named(id, name, optionalString(object, "category", DEFAULT_CATEGORY))
@@ -253,8 +245,8 @@ public final class CustomRules {
                 throw new IllegalArgumentException("commands に扱えない値があります: " + element);
             }
             String upper = text.strip().toUpperCase(Locale.ROOT);
-            // REPORT and SCAN were removed from Command; a rules.json from an earlier build still
-            // offers them, so they are read as LINT rather than dropping the whole custom rule.
+            // Command has no REPORT or SCAN; a rules.json written by an earlier build may still name
+            // them, so they read as LINT and the whole custom rule is kept.
             if (upper.equals("REPORT") || upper.equals("SCAN")) {
                 commands.add(Command.LINT);
                 continue;

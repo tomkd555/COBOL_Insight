@@ -10,7 +10,6 @@ import jp.cobolinsight.core.fix.MinimalLineEdit;
 import jp.cobolinsight.core.fix.ReparseResult;
 import jp.cobolinsight.app.EngineWiring;
 import jp.cobolinsight.app.pipeline.Failures;
-import jp.cobolinsight.core.fix.ReparseVerifier;
 import jp.cobolinsight.app.persistence.PersistenceDao;
 import jp.cobolinsight.app.persistence.PersistenceDatabase;
 import jp.cobolinsight.app.persistence.model.SourceRecord;
@@ -82,6 +81,7 @@ public class SaveCommand implements Callable<Integer> {
             return save(target);
         } catch (IOException | UncheckedIOException | IllegalArgumentException e) {
             // Failure before the write-back. Whether decoding, encoding, or I/O fails, the original file is left unchanged.
+            // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
             System.out.println(summaryJson(target, false, 0, 0, List.of(), ExitCodes.ERRORS,
                     Failures.describe(e) + "。原本は書き換えていません。"));
             return ExitCodes.ERRORS;
@@ -99,6 +99,7 @@ public class SaveCommand implements Callable<Integer> {
 
         MinimalLineEdit.Result edit = MinimalLineEdit.apply(target.toString(), original, editedText);
         if (!edit.changed()) {
+            // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
             System.out.println(summaryJson(target, false, 0, 0, List.of(), ExitCodes.SUCCESS, null));
             return ExitCodes.SUCCESS;
         }
@@ -111,10 +112,12 @@ public class SaveCommand implements Callable<Integer> {
                     original.encodingInfo().codePage().charsetName());
             List<Finding> reparseErrors = reparse.errorFinding().map(List::of).orElse(List.of());
             int exitCode = reparseErrors.isEmpty() ? ExitCodes.SUCCESS : ExitCodes.WARNINGS;
+            // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
             System.out.println(summaryJson(target, true, edit.changedLineFrom(),
                     edit.changedLineTo(), reparseErrors, exitCode, null));
             return exitCode;
         } catch (IOException | RuntimeException e) {
+            // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
             System.out.println(summaryJson(target, true, edit.changedLineFrom(),
                     edit.changedLineTo(), List.of(), ExitCodes.ERRORS,
                     "書き戻しは完了しましたが、" + target + " の再パース検証でエラーが発生しました（"

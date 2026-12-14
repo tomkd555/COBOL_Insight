@@ -34,6 +34,7 @@ public record Decode(Set<AssetKind> reportFailuresFor) implements Step {
             try {
                 bytes = Files.readAllBytes(unit.absPath());
             } catch (IOException e) {
+                // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
                 System.err.println("警告: " + unit.absPath() + " を読み込めませんでした（"
                         + Failures.describe(e) + "）。この資産は解析の対象外です。");
                 s.unreadable().add(unit.relPath());

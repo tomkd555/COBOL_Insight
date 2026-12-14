@@ -22,6 +22,7 @@ public final class RulesCommand implements Callable<Integer> {
     public Integer call() {
         // Configuration errors are recorded as ruleErrors on the listing itself, so nothing is written to standard error here.
         RulesRunner.Result result = RulesRunner.run(new RulesRunner.Options(ruleOptions.ruleSet()));
+        // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
         System.out.println(result.toJson());
         return ExitCodes.SUCCESS;
     }

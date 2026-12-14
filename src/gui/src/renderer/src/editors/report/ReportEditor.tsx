@@ -1,15 +1,5 @@
-import { useEffect, useReducer, useState, type ReactElement } from "react";
-import { api, engineFailure, errorMessage } from "../../api";
-import { text } from "../../i18n/text";
-import { viewRun } from "../../state/engineGate";
 import {
-  engineBusy,
-  reportReady,
-  useProject,
-  wholeFolderAnalysed,
-} from "../../state/projectStore";
-import type { Notify } from "../../state/useShellStartup";
-import {
+  type ReportState,
   INITIAL_REPORT_STATE,
   REPORT_SANDBOX,
   deriveReportView,
@@ -22,6 +12,17 @@ import {
   type ReportFormat,
   type ReportPalette,
 } from "../../model/report";
+import { useEffect, useReducer, useState, type ReactElement } from "react";
+import { api, engineFailure, errorMessage } from "../../api";
+import { text } from "../../i18n/text";
+import { viewRun } from "../../state/engineGate";
+import {
+  engineBusy,
+  reportReady,
+  useProject,
+  wholeFolderAnalysed,
+} from "../../state/projectStore";
+import type { Notify } from "../../state/useShellStartup";
 import { useResolvedTheme } from "../../state/useTheme";
 
 /** The theme colours the dark preview is drawn in, as the document's variables hold them now. */
@@ -148,37 +149,7 @@ export function ReportEditor({ notify }: ReportEditorProps): ReactElement {
 
   return (
     <div className="ci-report" data-testid="report-editor">
-      <div className="ci-report__toolbar">
-        <button
-          type="button"
-          // The screen's filled button once there is something to report on; until then the title
-          // bar's 解析 is (shell/TitleBar.tsx).
-          className={`ci-button${reportable ? " ci-button--primary" : ""}`}
-          disabled={disabled}
-          onClick={() => void generate("html")}
-          data-testid="report-generate-html"
-        >
-          {text.report.generateHtml}
-        </button>
-        <button
-          type="button"
-          className="ci-button"
-          disabled={disabled}
-          onClick={() => void generate("text")}
-          data-testid="report-generate-text"
-        >
-          {text.report.generateText}
-        </button>
-        <button
-          type="button"
-          className="ci-button"
-          disabled={state.status !== "ready"}
-          onClick={exportCopy}
-          data-testid="report-export"
-        >
-          {text.report.export}
-        </button>
-      </div>
+      <ReportToolbar reportable={reportable} disabled={disabled} generate={generate} state={state} exportCopy={exportCopy} />
 
       {view.kind === "no-project" || !scopedSinceWholeRun ? null : (
         <p className="ci-report__note" data-testid="report-note">
@@ -231,6 +202,54 @@ export function ReportEditor({ notify }: ReportEditorProps): ReactElement {
           )}
         </>
       ) : null}
+    </div>
+  );
+}
+
+function ReportToolbar({
+  reportable,
+  disabled,
+  generate,
+  state,
+  exportCopy,
+}: {
+  reportable: boolean;
+  disabled: boolean;
+  generate: (format: ReportFormat) => Promise<void>;
+  state: ReportState;
+  exportCopy: () => void;
+}): ReactElement {
+  return (
+    <div className="ci-report__toolbar">
+      <button
+        type="button"
+        // The screen's filled button once there is something to report on; until then the title
+        // bar's 解析 is (shell/TitleBar.tsx).
+        className={`ci-button${reportable ? " ci-button--primary" : ""}`}
+        disabled={disabled}
+        onClick={() => void generate("html")}
+        data-testid="report-generate-html"
+      >
+        {text.report.generateHtml}
+      </button>
+      <button
+        type="button"
+        className="ci-button"
+        disabled={disabled}
+        onClick={() => void generate("text")}
+        data-testid="report-generate-text"
+      >
+        {text.report.generateText}
+      </button>
+      <button
+        type="button"
+        className="ci-button"
+        disabled={state.status !== "ready"}
+        onClick={exportCopy}
+        data-testid="report-export"
+      >
+        {text.report.export}
+      </button>
     </div>
   );
 }

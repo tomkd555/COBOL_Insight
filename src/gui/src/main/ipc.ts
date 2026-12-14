@@ -71,7 +71,7 @@ import {
  * spaces and punctuation in paths and option values are never reinterpreted.
  */
 const engineSpawn: EngineSpawn = (command, args, options) =>
-  spawn(command, args, { env: options.env, cwd: options.cwd }) as unknown as EngineProcess;
+  spawn(command, args, { env: options.env, cwd: options.cwd });
 
 /**
  * Where the engine writes its artefacts. userData already points at the portable `data/` directory
@@ -263,6 +263,14 @@ function rulesDeps(): RulesDeps {
  * ownRulesPath.
  */
 export function registerIpc(): void {
+  registerEngineHandlers();
+  registerArtifactHandlers();
+  registerFileHandlers();
+  registerSettingsHandlers();
+}
+
+/** The handlers that run the engine: a subcommand, a cancel, a decode, a save and the rules. */
+function registerEngineHandlers(): void {
   ipcMain.handle(CHANNELS.engineRun, async (_event, requested: EngineInvocation) => {
     // The write-back and the decode have channels of their own, which hold their paths to the asset
     // folder; through this one they would run on whatever paths the request names.
@@ -322,7 +330,10 @@ export function registerIpc(): void {
   ipcMain.handle(CHANNELS.engineValidateRules, (_event, raw: string) =>
     validateRules(rulesDeps(), raw),
   );
+}
 
+/** The handlers that read what a run wrote. */
+function registerArtifactHandlers(): void {
   ipcMain.handle(CHANNELS.artifactInventory, (_event, dbPath: string, root: string) =>
     turns.read(() => withDatabase(dbPath, (db) => readInventory(db, root))),
   );
@@ -362,7 +373,10 @@ export function registerIpc(): void {
   ipcMain.handle(CHANNELS.artifactReport, (_event, request: ReportArtifactRequest) =>
     readFile(request.path, "utf-8"),
   );
+}
 
+/** The handlers of the filesystem and its dialogs. */
+function registerFileHandlers(): void {
   ipcMain.handle(CHANNELS.fsOutputPaths, () => outputPaths());
   // The dialogs are parented to the window that asked, so they stay in front of it and block it.
   ipcMain.handle(CHANNELS.fsSelectFolder, (event) =>
@@ -399,7 +413,10 @@ export function registerIpc(): void {
       return chosen.filePath;
     },
   );
+}
 
+/** The handlers of the settings and the rule file. */
+function registerSettingsHandlers(): void {
   ipcMain.handle(CHANNELS.settingsRead, () => readSettings(userDataFileSystem, settingsPath()));
   ipcMain.handle(CHANNELS.settingsWrite, async (_event, settings: Partial<AppSettings>) => {
     await writeSettings(userDataFileSystem, settingsPath(), settings);

@@ -1,27 +1,25 @@
 package jp.cobolinsight.frontend.jcl;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 import org.antlr.v4.runtime.ParserRuleContext;
-import org.antlr.v4.runtime.Token;
-import org.antlr.v4.runtime.misc.Interval;
-import org.antlr.v4.runtime.tree.ErrorNode;
-import org.antlr.v4.runtime.tree.ParseTree;
-import org.antlr.v4.runtime.tree.TerminalNode;
 
 import jp.cobolinsight.frontend.jcl.JclSegmentedParse.Salvaged;
+import jp.cobolinsight.frontend.jcl.RawJcl.RawDd;
+import jp.cobolinsight.frontend.jcl.RawJcl.RawInclude;
+import jp.cobolinsight.frontend.jcl.RawJcl.RawItem;
+import jp.cobolinsight.frontend.jcl.RawJcl.RawJob;
+import jp.cobolinsight.frontend.jcl.RawJcl.RawProc;
+import jp.cobolinsight.frontend.jcl.RawJcl.RawStep;
 import jp.cobolinsight.frontend.jcl.gen.JCLParser;
 import jp.cobolinsight.frontend.jcl.gen.JCLParserBaseListener;
+
+import static jp.cobolinsight.frontend.jcl.ContextReads.recovered;
+import static jp.cobolinsight.frontend.jcl.ContextReads.written;
 
 /**
  * Collects the raw shape of one JCL source file: the job cards, SET symbols, in-stream PROCs and
@@ -60,100 +58,33 @@ final class JclModelListener extends JCLParserBaseListener {
     static final String JOBLIB = "JOBLIB";
     static final String SYSCHK = "SYSCHK";
 
-    /** What an IF statement ends with, and what the ELSE branch of it ends with instead. */
-    private static final String THEN = "THEN";
-    private static final String ELSE = "ELSE";
-
-    /** The guard an IF the parser could not read states: a test that stands there unread. */
-    private static final String UNREADABLE_IF = "IF(?)" + THEN;
-
-    /**
-     * One DD statement, or one entry of a DD concatenation. {@code parameters} is every keyword of
-     * the statement as written, symbols unresolved; {@code concatIndex} is 0 for the named DD and
-     * 1 upwards for each nameless statement under it.
-     */
-    record RawDd(String ddName, Map<String, String> parameters, List<String> inStreamData,
-            int concatIndex, int line) {
-    }
-
-    /** An item of a job or PROC body, in source order. */
-    sealed interface RawItem {
-        int line();
-    }
-
-    /**
-     * An EXEC statement with the DD statements that follow it and the members INCLUDEd into it.
-     * An INCLUDE written after an EXEC contributes its DD statements to that step, which is what
-     * {@code includes} carries; an INCLUDE at job or PROC level is an item of its own.
-     */
-    record RawStep(String name, boolean execPgm, String target, String condition,
-            Map<String, String> procArguments, Map<String, String> parameters,
-            List<RawDd> ddStatements, List<String> includes, int line) implements RawItem {
-    }
-
-    /** An INCLUDE statement, expanded in place from the member library. */
-    record RawInclude(String member, int line) implements RawItem {
-    }
-
-    /** A PROC definition, in-stream or catalogued, with the file it was read from. */
-    record RawProc(String name, String sourceFile, Map<String, String> defaults,
-            List<RawItem> items) {
-    }
-
-    /** One JOB card with the items that follow it. */
-    record RawJob(String name, String condition, Map<String, String> parameters,
-            List<RawDd> joblib, RawDd syschk,
-            Map<String, Map<String, String>> outputStatements, List<String> jcllib,
-            List<RawItem> items, int line) {
-    }
-
     private final String sourceFile;
+    private final LineBook lines = new LineBook();
+    private final IfGuards ifGuards = new IfGuards();
+    private final OpenJob openJob = new OpenJob(lines);
+    private final ExecSteps execSteps = new ExecSteps(lines, ifGuards);
+    private final OpenProc openProc = new OpenProc(lines);
     /** The in-stream data of each DD, by the line its DD statement starts on. */
     private final Map<Integer, List<String>> inStreamData;
     private final Map<String, String> symbols = new LinkedHashMap<>();
     private final Map<String, RawProc> procs = new LinkedHashMap<>();
     private final List<RawItem> items = new ArrayList<>();
     private final List<RawJob> jobs = new ArrayList<>();
-    /** The JCLLIB ORDER libraries of the job being read, which the next job does not inherit. */
-    private final Set<String> jcllib = new LinkedHashSet<>();
     /** DD statements of a member that has no step of its own to hold them. */
     private final List<RawDd> memberDds = new ArrayList<>();
     /** Lines of a DD statement whose own step was never read, which no step can hold. */
     private final List<Integer> steplessDdLines = new ArrayList<>();
-    /** Lines whose statement could not be read whole, in the order they were met. */
-    private final List<Integer> skippedLines = new ArrayList<>();
-    /** Parameters the grammar answered with an errorChars node, which are kept as written. */
-    private final List<Salvaged> salvagedParameters = new ArrayList<>();
     /** Lines of a PROC a JOB card closed, which a PEND statement should have closed instead. */
     private final List<Integer> unclosedProcLines = new ArrayList<>();
-    /** Lines the model has a row for, which is what an unread statement is measured against. */
-    private final Set<Integer> modelledLines = new LinkedHashSet<>();
 
-    private int lineOffset;
-    private String jobName;
-    private String jobCondition;
-    private int jobLine;
-    private Map<String, String> jobParameters = new LinkedHashMap<>();
-    private final List<RawDd> joblib = new ArrayList<>();
-    private RawDd syschk;
-    private final Map<String, Map<String, String>> outputStatements = new LinkedHashMap<>();
-    private String openProcName;
-    private int openProcLine;
-    private Map<String, String> openProcDefaults;
-    private List<RawItem> openProcItems;
-    private int unnamedSteps;
     private String lastDdName;
     private int lastConcatIndex;
-    /** The DD name a JOBLIB concatenation carries on from. */
-    private String joblibName;
     /** Whether the EXEC statement of the step being read was refused, so the step has no row. */
     private boolean stepNotRead;
     /** The step being read, held open until the statement that ends it. */
     private RawStep openStep;
     private List<RawDd> openStepDds;
     private List<String> openStepIncludes;
-    /** The IF statements enclosing the current position, innermost first. */
-    private final Deque<String> ifGuards = new ArrayDeque<>();
 
     JclModelListener(String sourceFile) {
         this(sourceFile, Map.of());
@@ -166,7 +97,7 @@ final class JclModelListener extends JCLParserBaseListener {
 
     /** What to add to every line the parser reports, so a statement read alone keeps its place. */
     void lineOffset(int offset) {
-        this.lineOffset = offset;
+        lines.lineOffset(offset);
     }
 
     String sourceFile() {
@@ -201,7 +132,7 @@ final class JclModelListener extends JCLParserBaseListener {
     }
 
     List<Integer> skippedLines() {
-        return skippedLines;
+        return lines.skippedLines();
     }
 
     /** The PROC statements a JOB card closed because no PEND statement did. */
@@ -210,7 +141,7 @@ final class JclModelListener extends JCLParserBaseListener {
     }
 
     Set<Integer> modelledLines() {
-        return modelledLines;
+        return lines.modelledLines();
     }
 
     /**
@@ -244,108 +175,51 @@ final class JclModelListener extends JCLParserBaseListener {
             // Recovery answers a statement it cannot place by inserting the token the rule wanted.
             // Taking that fabricated JOB card for a job would turn every unreadable statement of
             // the file into a job of its own.
-            skip(ctx);
+            lines.skip(ctx);
             return;
         }
         closeOpenStep();
         // An in-stream PROC the JOB card runs into was never PENDed. Left open, it would swallow
         // the whole of the job that starts here, so it is closed and its line reported.
-        if (openProcName != null) {
-            unclosedProcLines.add(openProcLine);
+        if (openProc.isOpen()) {
+            unclosedProcLines.add(openProc.line());
         }
         closeOpenProc();
         closeJob();
-        modelled(ctx);
-        jobName = ctx.jobName().getText();
-        jobLine = line(ctx);
-        jobParameters = new LinkedHashMap<>();
-        // The accounting information and the programmer name are positional, so they carry no
-        // keyword of their own; the model gives them one rather than losing them.
-        String accounting = ctx.jobAccountingInformation().stream()
-                .map(ParserRuleContext::getText).collect(Collectors.joining(","));
-        if (!accounting.isBlank()) {
-            jobParameters.put(ACCOUNT, accounting);
-        }
-        if (ctx.jobProgrammerName() != null && !ctx.jobProgrammerName().getText().isBlank()) {
-            jobParameters.put(PROGRAMMER, ctx.jobProgrammerName().getText());
-        }
-        JclParameters.putAll(jobParameters, ctx.jobKeywordParameter(), salvagedAt(line(ctx)));
-        for (JCLParser.JobKeywordParameterContext parm : ctx.jobKeywordParameter()) {
-            if (parm.jobParmCOND() != null) {
-                jobCondition = parm.jobParmCOND().getText();
-            }
-        }
+        openJob.open(ctx);
     }
 
-    /** JOBLIB: a DD of the job rather than of a step, with its own concatenation. */
     @Override
     public void exitJoblibStatement(JCLParser.JoblibStatementContext ctx) {
-        joblibName = written(ctx.JOBLIB()) ? ctx.JOBLIB().getText() : JOBLIB;
-        addJoblib(ctx, joblibName, 0, joblibParameters(ctx.joblibParameter(), line(ctx)));
+        openJob.joblib(ctx);
     }
 
     @Override
     public void exitJoblibConcatenation(JCLParser.JoblibConcatenationContext ctx) {
-        if (joblibName == null) {
-            skip(ctx);
-            return;
-        }
-        addJoblib(ctx, joblibName, joblib.size(),
-                joblibParameters(ctx.joblibParameter(), line(ctx)));
+        openJob.joblibConcatenation(ctx);
     }
 
-    /** SYSCHK: the job-level checkpoint data set a RESTART= rerun reads. */
     @Override
     public void exitSyschkStatement(JCLParser.SyschkStatementContext ctx) {
-        if (recovered(ctx)) {
-            skip(ctx);
-            return;
-        }
-        modelled(ctx);
-        Map<String, String> parameters = new LinkedHashMap<>();
-        JclParameters.putAll(parameters, ctx.syschkParameter(), salvagedAt(line(ctx)));
-        syschk = new RawDd(written(ctx.SYSCHK()) ? ctx.SYSCHK().getText() : SYSCHK, parameters,
-                List.of(), 0, line(ctx));
+        openJob.syschk(ctx);
     }
 
-    /** OUTPUT statement: its parameters by the name in its own name field. */
     @Override
     public void exitOutputStatement(JCLParser.OutputStatementContext ctx) {
-        if (!written(ctx.OUTPUT())) {
-            skip(ctx);
-            return;
-        }
-        modelled(ctx);
-        Map<String, String> parameters = new LinkedHashMap<>();
-        for (JCLParser.OutputStatementParameterContext parm : ctx.outputStatementParameter()) {
-            JclParameters.put(parameters, parm);
-        }
-        String name = ctx.NAME_FIELD() == null ? "" : ctx.NAME_FIELD().getText();
-        outputStatements.put(name.isBlank() ? "OUTPUT$" + (outputStatements.size() + 1) : name,
-                parameters);
+        openJob.output(ctx);
     }
 
-    /** JCLLIB ORDER=(lib,lib): recorded as written. Member lookup is the caller's business. */
     @Override
     public void exitJcllibStatement(JCLParser.JcllibStatementContext ctx) {
-        modelled(ctx);
-        if (ctx.singleOrMultipleValue() == null) {
-            return;
-        }
-        String value = ctx.singleOrMultipleValue().getText();
-        for (String library : value.replaceAll("^\\(|\\)$", "").split(",")) {
-            if (!library.isBlank()) {
-                jcllib.add(library);
-            }
-        }
+        openJob.jcllib(ctx);
     }
 
     @Override
     public void exitSetStatement(JCLParser.SetStatementContext ctx) {
-        modelled(ctx);
+        lines.modelled(ctx);
         for (JCLParser.SetOperationContext operation : ctx.setOperation()) {
             if (operation.SET_PARM_NAME() == null) {
-                skip(operation);
+                lines.skip(operation);
                 continue;
             }
             String value = operation.keywordOrSymbolic() == null
@@ -359,22 +233,9 @@ final class JclModelListener extends JCLParserBaseListener {
     public void exitProcStatement(JCLParser.ProcStatementContext ctx) {
         closeOpenStep();
         closeOpenProc();
-        modelled(ctx);
+        lines.modelled(ctx);
         stepNotRead = false;
-        openProcName = ctx.procName() == null ? "" : ctx.procName().getText();
-        openProcLine = line(ctx);
-        openProcDefaults = new LinkedHashMap<>();
-        openProcItems = new ArrayList<>();
-        for (JCLParser.DefinedSymbolicParametersContext group : ctx.definedSymbolicParameters()) {
-            for (JCLParser.DefineSymbolicParameterContext parm : group.defineSymbolicParameter()) {
-                if (parm.PROC_PARM_NAME() == null) {
-                    skip(parm);
-                    continue;
-                }
-                openProcDefaults.put(parm.PROC_PARM_NAME().getText(),
-                        parm.keywordOrSymbolic() == null ? "" : parm.keywordOrSymbolic().getText());
-            }
-        }
+        openProc.open(ctx);
     }
 
     @Override
@@ -390,57 +251,23 @@ final class JclModelListener extends JCLParserBaseListener {
      */
     @Override
     public void enterIfStatement(JCLParser.IfStatementContext ctx) {
-        if (!written(ctx.IF()) || recovered(ctx)) {
-            // Its place on the stack is kept all the same, so the ELSE and the ENDIF that close it
-            // still match this IF and not the one around it.
-            unreadableIf();
-            return;
-        }
-        ifGuards.push(ifText(ctx));
-    }
-
-    /**
-     * The test an IF statement states, read from the IF keyword onwards. What stands before it is
-     * the name field, which labels the statement and takes no part in the test.
-     *
-     * <p>The text comes from the characters the parser read rather than from the tokens it kept,
-     * because a blank the author wrote is no token of the tree and JCL needs one to tell
-     * {@code AND STEP020.RUN} from a step name of its own. A test written across a continuation is
-     * run back together, the {@code //} the next line opens with standing for the blank it holds.
-     */
-    private static String ifText(JCLParser.IfStatementContext ctx) {
-        Token start = ctx.IF().getSymbol();
-        Token stop = ctx.getStop();
-        if (start.getInputStream() == null || stop == null
-                || stop.getStopIndex() < start.getStartIndex()) {
-            return UNREADABLE_IF;
-        }
-        return start.getInputStream()
-                .getText(Interval.of(start.getStartIndex(), stop.getStopIndex()))
-                .replaceAll("\\s*\\R\\s*//\\s*", " ");
+        ifGuards.enter(ctx);
     }
 
     /** An IF statement the parser could not read, whose test the model states as unread. */
     void unreadableIf() {
-        ifGuards.push(UNREADABLE_IF);
+        ifGuards.unreadable();
     }
 
     /** The ELSE branch of the innermost IF: the same test, holding when it does not. */
     @Override
     public void exitElseStatement(JCLParser.ElseStatementContext ctx) {
-        if (ifGuards.isEmpty()) {
-            return;
-        }
-        String guard = ifGuards.pop();
-        ifGuards.push(guard.endsWith(THEN)
-                ? guard.substring(0, guard.length() - THEN.length()) + ELSE : guard);
+        ifGuards.toElse();
     }
 
     @Override
     public void exitEndifStatement(JCLParser.EndifStatementContext ctx) {
-        if (!ifGuards.isEmpty()) {
-            ifGuards.pop();
-        }
+        ifGuards.close();
     }
 
     /**
@@ -452,29 +279,29 @@ final class JclModelListener extends JCLParserBaseListener {
     public void exitIncludeStatement(JCLParser.IncludeStatementContext ctx) {
         if (!written(ctx.INCLUDE()) || ctx.keywordOrSymbolic() == null
                 || ctx.keywordOrSymbolic().getText().isBlank()) {
-            skip(ctx);
+            lines.skip(ctx);
             return;
         }
-        modelled(ctx);
+        lines.modelled(ctx);
         if (openStep != null) {
             openStepIncludes.add(ctx.keywordOrSymbolic().getText());
             return;
         }
-        add(new RawInclude(ctx.keywordOrSymbolic().getText(), line(ctx)));
+        add(new RawInclude(ctx.keywordOrSymbolic().getText(), lines.line(ctx)));
     }
 
     /** The EXEC statement opens a step; the DD statements that follow it are its own. */
     @Override
     public void enterJclStep(JCLParser.JclStepContext ctx) {
         JCLParser.ExecStatementContext exec = ctx.execStatement();
-        RawStep step = exec == null ? null : execStep(exec);
+        RawStep step = exec == null ? null : execSteps.execStep(exec);
         closeOpenStep();
         if (step == null) {
             stepNotRead = true;
-            skip(ctx);
+            lines.skip(ctx);
             return;
         }
-        modelled(exec);
+        lines.modelled(exec);
         stepNotRead = false;
         openStep = step;
         openStepDds = new ArrayList<>();
@@ -492,7 +319,7 @@ final class JclModelListener extends JCLParserBaseListener {
     public void exitDdStatement(JCLParser.DdStatementContext ctx) {
         if (!written(ctx.DD()) || ctx.ddName() == null || ctx.ddName().getText().isBlank()) {
             ddNotRead();
-            skip(ctx);
+            lines.skip(ctx);
             return;
         }
         lastDdName = ctx.ddName().getText();
@@ -514,7 +341,7 @@ final class JclModelListener extends JCLParserBaseListener {
     @Override
     public void exitDdStatementConcatenation(JCLParser.DdStatementConcatenationContext ctx) {
         if (!written(ctx.DD()) || lastDdName == null) {
-            skip(ctx);
+            lines.skip(ctx);
             return;
         }
         addDd(ctx, lastDdName, ++lastConcatIndex, ctx.ddParameter());
@@ -527,49 +354,26 @@ final class JclModelListener extends JCLParserBaseListener {
             // (<missing RPAREN>) as well as what was written; a dataset name made of both is
             // worse than none, so the statement is reported rather than half read.
             ddNotRead();
-            skip(ctx);
+            lines.skip(ctx);
             return;
         }
-        modelled(ctx);
+        lines.modelled(ctx);
         if (openStep == null && stepNotRead) {
             // The EXEC statement this DD belongs to was refused, so there is no step to hold it
             // and it is none of the DD statements an INCLUDE member lends its caller. The row is
             // reported rather than filed where nothing would ever read it.
-            steplessDdLines.add(line(ctx));
+            steplessDdLines.add(lines.line(ctx));
             return;
         }
         Map<String, String> written = new LinkedHashMap<>();
-        JclParameters.putAll(written, parameters, salvagedAt(line(ctx)));
-        RawDd dd = new RawDd(ddName, written, inStreamAt(line(ctx)), concatIndex, line(ctx));
+        JclParameters.putAll(written, parameters, lines.salvagedAt(lines.line(ctx)));
+        RawDd dd = new RawDd(ddName, written, inStreamAt(lines.line(ctx)), concatIndex, lines.line(ctx));
         (openStep == null ? memberDds : openStepDds).add(dd);
     }
 
-    private void addJoblib(ParserRuleContext ctx, String ddName, int concatIndex,
-            Map<String, String> parameters) {
-        if (recovered(ctx)) {
-            skip(ctx);
-            return;
-        }
-        modelled(ctx);
-        joblib.add(new RawDd(ddName, parameters, List.of(), concatIndex, line(ctx)));
-    }
-
-    private Map<String, String> joblibParameters(
-            List<JCLParser.JoblibParameterContext> parameters, int line) {
-        Map<String, String> written = new LinkedHashMap<>();
-        JclParameters.putAll(written, parameters, salvagedAt(line));
-        return written;
-    }
-
-    /** Where a parameter the grammar could not read apart is reported, by the line it stands on. */
-    private Consumer<String> salvagedAt(int line) {
-        return keyword -> salvagedParameters.add(new Salvaged(line, keyword, false));
-    }
-
-
     /** The parameters this walk kept whole because nothing read them apart. */
     List<Salvaged> salvagedParameters() {
-        return salvagedParameters;
+        return lines.salvagedParameters();
     }
 
     /** The in-stream data of the DD written on that line, verbatim and without its delimiter. */
@@ -577,137 +381,8 @@ final class JclModelListener extends JCLParserBaseListener {
         return inStreamData.getOrDefault(line, List.of());
     }
 
-    /** The EXEC statement as a step, or null when recovery left too little of it to read. */
-    private RawStep execStep(JCLParser.ExecStatementContext exec) {
-        if (exec.execPgmStatement() != null) {
-            return pgmStep(exec.execPgmStatement());
-        }
-        return exec.execProcStatement() == null ? null : procStep(exec.execProcStatement());
-    }
-
-    private RawStep pgmStep(JCLParser.ExecPgmStatementContext ctx) {
-        if (!written(ctx.EXEC()) || recovered(ctx) || ctx.keywordOrSymbolic() == null
-                || ctx.keywordOrSymbolic().getText().isBlank()) {
-            return null;
-        }
-        String condition = null;
-        Map<String, String> parameters = new LinkedHashMap<>();
-        JclParameters.putAll(parameters, ctx.execParameter(), salvagedAt(line(ctx)));
-        for (JCLParser.ExecParameterContext parm : ctx.execParameter()) {
-            if (unqualifiedCond(parm.execParmCOND())) {
-                condition = parm.execParmCOND().getText();
-            }
-        }
-        return new RawStep(stepName(ctx.stepName()), true, ctx.keywordOrSymbolic().getText(),
-                guarded(condition), Map.of(), parameters, List.of(), List.of(), line(ctx));
-    }
-
-    private RawStep procStep(JCLParser.ExecProcStatementContext ctx) {
-        if (!written(ctx.EXEC()) || recovered(ctx) || ctx.keywordOrSymbolic() == null
-                || ctx.keywordOrSymbolic().getText().isBlank()) {
-            return null;
-        }
-        String condition = null;
-        Map<String, String> parameters = new LinkedHashMap<>();
-        Map<String, String> arguments = new LinkedHashMap<>();
-        // The symbolic arguments and the parameter overrides are written mixed together, and the
-        // parameter map keeps them in that order; the arguments have a map of their own as well,
-        // because they alone open the PROC's scope.
-        for (ParseTree child : ctx.children == null ? List.<ParseTree>of() : ctx.children) {
-            if (child instanceof JCLParser.ExecProcParmContext parm) {
-                if (parm.EXEC_PROC_PARM() == null) {
-                    skip(parm);
-                    continue;
-                }
-                JclParameters.put(parameters, parm);
-                arguments.put(parm.EXEC_PROC_PARM().getText(),
-                        parm.keywordOrSymbolic() == null ? "" : parm.keywordOrSymbolic().getText());
-            } else if (child instanceof JCLParser.ExecParameterOverridesContext parm) {
-                JclParameters.put(parameters, parm);
-                if (unqualifiedCond(parm.execParmCOND())) {
-                    condition = parm.execParmCOND().getText();
-                }
-            }
-        }
-        return new RawStep(stepName(ctx.stepName()), false, ctx.keywordOrSymbolic().getText(),
-                guarded(condition), arguments, parameters, List.of(), List.of(), line(ctx));
-    }
-
-    /**
-     * Whether a COND parameter is the step's own. A {@code COND.procstep=} names a step inside the
-     * PROC the EXEC calls, and belongs to that step rather than to the call; the expansion carries
-     * it there.
-     */
-    private static boolean unqualifiedCond(JCLParser.ExecParmCONDContext cond) {
-        return cond != null && cond.EXEC_COND() != null
-                && cond.EXEC_COND().getText().indexOf('.') < 0;
-    }
-
-    /**
-     * Everything that guards the step: its own COND and the IF statements enclosing it, every one
-     * of them outermost first, joined by one blank. On z/OS both apply — the IF decides whether
-     * the step is selected and the COND whether it is bypassed — so a step that codes both keeps
-     * both. An IF the parser could not read stands in the text as {@code IF(?)THEN}, so a reader
-     * sees that a guard is there and that nobody read it.
-     *
-     * <p>The step's own COND stands first, because that is where a reader looks for it and where
-     * the rules that tell a COND from an enclosing IF read it.
-     */
-    private String guarded(String condition) {
-        if (ifGuards.isEmpty()) {
-            return condition;
-        }
-        StringBuilder out = new StringBuilder(condition == null ? "" : condition);
-        for (Iterator<String> nest = ifGuards.descendingIterator(); nest.hasNext();) {
-            out.append(out.length() == 0 ? "" : " ").append(nest.next());
-        }
-        return out.toString();
-    }
-
-    /**
-     * Whether recovery had a hand in the tree. Both parse paths already discard a tree on the
-     * first syntax error, so today this never changes the outcome; it is the belt to that pair of
-     * braces, and what it guards against — a value made half of what was written and half of what
-     * the parser invented — is what the fragment-error path exists to prevent.
-     */
-    private static boolean recovered(ParseTree tree) {
-        if (tree instanceof ErrorNode) {
-            return true;
-        }
-        if (tree instanceof ParserRuleContext ctx && ctx.exception != null) {
-            return true;
-        }
-        for (int i = 0; i < tree.getChildCount(); i++) {
-            if (recovered(tree.getChild(i))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String stepName(JCLParser.StepNameContext ctx) {
-        return ctx == null || ctx.getText().isBlank() ? "STEP$" + (++unnamedSteps) : ctx.getText();
-    }
-
-    /** Whether a token stands in the source, as opposed to one recovery inserted to go on. */
-    private static boolean written(TerminalNode token) {
-        return token != null && !(token instanceof ErrorNode);
-    }
-
-    private int line(ParserRuleContext ctx) {
-        return Math.max(1, (ctx.getStart() == null ? 1 : ctx.getStart().getLine()) + lineOffset);
-    }
-
-    private void modelled(ParserRuleContext ctx) {
-        modelledLines.add(line(ctx));
-    }
-
-    private void skip(ParserRuleContext ctx) {
-        skippedLines.add(line(ctx));
-    }
-
     private void add(RawItem item) {
-        (openProcItems == null ? items : openProcItems).add(item);
+        (openProc.items() == null ? items : openProc.items()).add(item);
     }
 
     void closeOpenStep() {
@@ -725,36 +400,22 @@ final class JclModelListener extends JCLParserBaseListener {
     }
 
     void closeJob() {
-        if (jobName == null) {
+        RawJob job = openJob.close(items);
+        if (job == null) {
             return;
         }
-        jobs.add(new RawJob(jobName, jobCondition, new LinkedHashMap<>(jobParameters),
-                List.copyOf(joblib), syschk, new LinkedHashMap<>(outputStatements),
-                List.copyOf(jcllib), List.copyOf(items), jobLine));
+        jobs.add(job);
         items.clear();
-        joblib.clear();
-        outputStatements.clear();
-        // A JCLLIB ORDER is the library order of the job it stands in, and the job that follows
-        // orders its own; an IF the job left open guards nothing there either.
-        jcllib.clear();
+        // An IF the job left open guards nothing in the job that follows.
         ifGuards.clear();
         stepNotRead = false;
-        jobName = null;
-        jobCondition = null;
-        jobParameters = new LinkedHashMap<>();
-        joblibName = null;
-        syschk = null;
     }
 
     void closeOpenProc() {
-        if (openProcName == null) {
-            return;
+        RawProc proc = openProc.close(sourceFile);
+        if (proc != null) {
+            procs.put(proc.name(), proc);
         }
-        procs.put(openProcName,
-                new RawProc(openProcName, sourceFile, new LinkedHashMap<>(openProcDefaults),
-                        List.copyOf(openProcItems)));
-        openProcName = null;
-        openProcDefaults = null;
-        openProcItems = null;
     }
+
 }

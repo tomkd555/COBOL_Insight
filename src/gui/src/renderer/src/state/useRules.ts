@@ -59,7 +59,6 @@ export function useRules(notify: Notify): RulesActions {
     }
   }, [rules.file]);
 
-  /** Writes the changed file and replaces the catalogue with the one the engine derives from it. */
   const persist = useCallback(
     (change: (file: RulesFile) => RulesFile): void => {
       if (rulesPath === null || !loaded) {

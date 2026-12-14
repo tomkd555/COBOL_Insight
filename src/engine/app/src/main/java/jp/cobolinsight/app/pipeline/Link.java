@@ -75,6 +75,7 @@ public final class Link implements Step {
             try {
                 lines = Files.readAllLines(csv, StandardCharsets.UTF_8);
             } catch (IOException e) {
+                // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
                 System.err.println("警告: " + csv + " を復号できませんでした（"
                         + Failures.describe(e) + "）。このファイルは読み飛ばします。");
                 continue;

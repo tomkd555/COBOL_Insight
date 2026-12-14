@@ -80,15 +80,7 @@ export function CustomRuleForm({
         <p className="ci-form__note" data-testid={`custom-json-only-${id}`}>
           {text.customRules.jsonOnly}
         </p>
-        {engineStrip}
-        <button
-          type="button"
-          className="ci-button ci-button--danger"
-          onClick={onRemove}
-          data-testid={`custom-remove-${id}`}
-        >
-          {text.customRules.remove}
-        </button>
+        <RuleActions engineStrip={engineStrip} onRemove={onRemove} id={id} />
       </fieldset>
     );
   }
@@ -226,17 +218,33 @@ export function CustomRuleForm({
         />
       </Field>
 
-      {engineStrip}
+      <RuleActions engineStrip={engineStrip} onRemove={onRemove} id={rule.id} />
+    </fieldset>
+  );
+}
 
+/** What closes a rule's fieldset: what the engine said of the rule, and the button that removes it. */
+function RuleActions({
+  engineStrip,
+  onRemove,
+  id,
+}: {
+  engineStrip: ReactNode;
+  onRemove: () => void;
+  id: string;
+}): ReactElement {
+  return (
+    <>
+      {engineStrip}
       <button
         type="button"
         className="ci-button ci-button--danger"
         onClick={onRemove}
-        data-testid={`custom-remove-${rule.id}`}
+        data-testid={`custom-remove-${id}`}
       >
         {text.customRules.remove}
       </button>
-    </fieldset>
+    </>
   );
 }
 

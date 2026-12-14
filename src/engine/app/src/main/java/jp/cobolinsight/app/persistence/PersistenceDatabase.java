@@ -54,6 +54,7 @@ public final class PersistenceDatabase implements AutoCloseable {
                 for (String ddl : Schema.CREATE_STATEMENTS) {
                     st.execute(ddl);
                 }
+                // aislop-ignore-next-line security/sql-injection -- Schema.VERSION is a compile-time int constant and PRAGMA takes no bind parameter
                 st.execute("PRAGMA user_version = " + Schema.VERSION);
             }
         }
