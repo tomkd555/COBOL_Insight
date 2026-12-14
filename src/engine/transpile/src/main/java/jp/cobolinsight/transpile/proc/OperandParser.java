@@ -2,7 +2,6 @@ package jp.cobolinsight.transpile.proc;
 
 import jp.cobolinsight.core.semantic.CompoundStatement;
 import jp.cobolinsight.core.semantic.EmbeddedBlock;
-import jp.cobolinsight.core.semantic.EmbeddedBlockKind;
 import jp.cobolinsight.core.semantic.ProcedureNames;
 import jp.cobolinsight.core.semantic.SimpleStatement;
 import jp.cobolinsight.core.semantic.StatementBlock;
@@ -75,8 +74,6 @@ public final class OperandParser {
         this.rangeCalls = value;
     }
 
-    // ---- Entry point for simple statements ----
-
     public List<ProcStmt> parseSimple(SimpleStatement s) {
         String verb = s.verb().toUpperCase(Locale.ROOT);
         SourceRange range = s.range();
@@ -103,8 +100,6 @@ public final class OperandParser {
             default -> untranslated(s.text(), range, "未対応の文(" + verb + ")");
         };
     }
-
-    // ---- EXEC SQL / EXEC CICS (untranslatable block -> note stub) ----
 
     /**
      * Maps EXEC SQL / EXEC CICS to a note stub. Joins the {@link EmbeddedBlock} keyed by range to
@@ -193,8 +188,6 @@ public final class OperandParser {
         return " (" + String.join(", ", parts) + ")";
     }
 
-    // ---- MOVE ----
-
     private List<ProcStmt> parseMove(String text, SourceRange range) {
         List<String> toks = splitTokens(stripFirstWord(text));
         int toIdx = indexOfKeyword(toks, "TO");
@@ -226,8 +219,6 @@ public final class OperandParser {
             default -> "";
         };
     }
-
-    // ---- ADD ----
 
     private List<ProcStmt> parseAdd(String text, SourceRange range) {
         List<String> toks = splitTokens(stripFirstWord(text));
@@ -275,8 +266,6 @@ public final class OperandParser {
         return untranslated(text, range, "ADD の構文を解釈できない");
     }
 
-    // ---- COMPUTE ----
-
     private List<ProcStmt> parseCompute(String text, SourceRange range) {
         List<String> toks = splitTokens(stripFirstWord(text));
         int eqIdx = indexOfKeyword(toks, "=");
@@ -306,8 +295,6 @@ public final class OperandParser {
         return result.isEmpty() ? untranslated(text, range, "COMPUTE 受信項目が無い") : result;
     }
 
-    // ---- DISPLAY ----
-
     private List<ProcStmt> parseDisplay(String text, SourceRange range) {
         List<String> toks = splitTokens(stripFirstWord(text));
         List<PExpr> operands = new ArrayList<>();
@@ -327,8 +314,6 @@ public final class OperandParser {
         }
         return one(new ProcStmt.Display(operands, range, note));
     }
-
-    // ---- CALL ----
 
     private List<ProcStmt> parseCall(String text, SourceRange range) {
         List<String> toks = splitTokens(stripFirstWord(text));
@@ -351,8 +336,6 @@ public final class OperandParser {
         }
         return one(new ProcStmt.CallProgram(target, argNames, range, NOTE_CALL));
     }
-
-    // ---- PERFORM(out-of-line)----
 
     /**
      * An out-of-line PERFORM. It calls the method of every procedure of its range, in written
@@ -424,8 +407,6 @@ public final class OperandParser {
         }
         return one(call);
     }
-
-    // ---- Operand resolution ----
 
     Optional<PExpr> parseOperand(String rawToken) {
         String token = rawToken.trim();
@@ -503,8 +484,6 @@ public final class OperandParser {
         return parts.size() == 1 ? parts.get(0) : new PExpr.Arith(parts);
     }
 
-    // ---- Arithmetic expressions ----
-
     Optional<PExpr> parseArithmetic(String text) {
         List<PExpr> parts = new ArrayList<>();
         for (String raw : text.trim().split("\\s+")) {
@@ -549,8 +528,6 @@ public final class OperandParser {
         }
         return n;
     }
-
-    // ---- Condition expressions ----
 
     /**
      * Recovers a branch (IF) condition from the original text and maps it to a condition expression.
@@ -779,8 +756,6 @@ public final class OperandParser {
             default -> null;
         };
     }
-
-    // ---- Lexical analysis utilities ----
 
     static String stripFirstWord(String text) {
         String trimmed = text.trim();

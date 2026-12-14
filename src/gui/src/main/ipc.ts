@@ -71,7 +71,7 @@ import {
  * spaces and punctuation in paths and option values are never reinterpreted.
  */
 const engineSpawn: EngineSpawn = (command, args, options) =>
-  spawn(command, args, { env: options.env, cwd: options.cwd }) as unknown as EngineProcess;
+  spawn(command, args, { env: options.env, cwd: options.cwd });
 
 /**
  * Where the engine writes its artefacts. userData already points at the portable `data/` directory

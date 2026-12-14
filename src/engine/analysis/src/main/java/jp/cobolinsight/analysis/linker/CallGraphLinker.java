@@ -273,8 +273,6 @@ public final class CallGraphLinker {
                 findings, dynamicCallVariables);
     }
 
-    // ---- JCL: job, step, EXEC PGM=, dataset reference ----
-
     /**
      * Job, step, execution target and data set edges, with how the step uses each data set on the
      * edge as {@code access}.
@@ -522,8 +520,6 @@ public final class CallGraphLinker {
         return PROGRAM_ID_PREFIX + programName;
     }
 
-    // ---- CALL: static and dynamic (constant propagation) ----
-
     private void linkCalls() {
         for (CobolSemanticModel model : input.cobolModels()) {
             Map<String, Set<String>> constantsByVariable = collectMoveConstants(model);
@@ -583,8 +579,6 @@ public final class CallGraphLinker {
         return id;
     }
 
-    // ---- Easytrieve: calls and the tables an SQL file names ----
-
     private void linkEasytrieve() {
         easytrieveByProgram.forEach((programName, program) -> {
             String callerId = programId(programName);
@@ -603,8 +597,6 @@ public final class CallGraphLinker {
             }
         });
     }
-
-    // ---- IMS: PSBs, the databases they name ----
 
     /**
      * A node for every PSB and every database the generations describe, and a reference edge from
@@ -647,8 +639,6 @@ public final class CallGraphLinker {
                 Map.of("external", "true")));
         return id;
     }
-
-    // ---- MQ: the queues a program opens by a name the source writes ----
 
     /**
      * A reference edge from a program that opens a queue to the queue, for every name the program
@@ -823,8 +813,6 @@ public final class CallGraphLinker {
         return token.endsWith(".") ? token.substring(0, token.length() - 1) : token;
     }
 
-    // ---- EXEC CICS: transition edges, map-reference edges, transaction resolution ----
-
     private void linkCics() {
         for (CobolSemanticModel model : input.cobolModels()) {
             String callerId = programId(model.programId().toUpperCase(Locale.ROOT));
@@ -909,8 +897,6 @@ public final class CallGraphLinker {
                     EdgeKind.TRANSACTION_TRANSITION, Resolution.CONSTANT);
         }
     }
-
-    // ---- SQL scripts: declared tables and the routines a script defines ----
 
     /**
      * What an SQL script contributes. A {@code CREATE TABLE} names a table, so its Db2 table node
@@ -1008,8 +994,6 @@ public final class CallGraphLinker {
                 : ensureProgramNode(procedure.toUpperCase(Locale.ROOT));
     }
 
-    // ---- Db2 table reference ----
-
     private void linkDb2Tables() {
         for (Map.Entry<String, List<SqlStatementModel>> entry
                 : new TreeMap<>(input.sqlStatementsByProgramId()).entrySet()) {
@@ -1064,8 +1048,6 @@ public final class CallGraphLinker {
         });
         return ordered;
     }
-
-    // ---- Common processing ----
 
     private void putNode(CallGraphNode node) {
         nodes.putIfAbsent(node.id(), node);

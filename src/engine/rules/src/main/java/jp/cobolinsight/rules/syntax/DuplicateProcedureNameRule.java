@@ -5,7 +5,6 @@ import jp.cobolinsight.core.finding.Severity;
 import jp.cobolinsight.core.semantic.CobolSemanticModel;
 import jp.cobolinsight.core.semantic.Procedure;
 import jp.cobolinsight.core.rule.Command;
-import jp.cobolinsight.core.rule.Needs;
 import jp.cobolinsight.core.rule.Rule;
 import jp.cobolinsight.core.rule.RuleCategory;
 import jp.cobolinsight.core.rule.RuleMeta;

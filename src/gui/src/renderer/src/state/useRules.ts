@@ -59,6 +59,7 @@ export function useRules(notify: Notify): RulesActions {
     }
   }, [rules.file]);
 
+  // aislop-ignore-next-line ai-slop/narrative-comment -- states the catalogue-replacement side effect
   /** Writes the changed file and replaces the catalogue with the one the engine derives from it. */
   const persist = useCallback(
     (change: (file: RulesFile) => RulesFile): void => {

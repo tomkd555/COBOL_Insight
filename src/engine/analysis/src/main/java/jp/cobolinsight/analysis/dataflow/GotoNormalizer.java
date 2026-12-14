@@ -92,8 +92,6 @@ public final class GotoNormalizer {
         return settled == reachable.size();
     }
 
-    // --- Dominator tree ---
-
     private static Map<CfgNode, CfgNode> dominators(ControlFlowGraph cfg, List<CfgNode> reversePostorder) {
         Map<CfgNode, Integer> postNumber = new IdentityHashMap<>();
         int n = reversePostorder.size();
@@ -186,8 +184,6 @@ public final class GotoNormalizer {
         Collections.reverse(postorder);
         return postorder;
     }
-
-    // --- Making irreducible regions single-entry by duplication ---
 
     /** A region and its entry points (irreducible if there is more than one). */
     private record IrreducibleRegion(Set<CfgNode> nodes, List<CfgNode> entries) {
@@ -318,8 +314,6 @@ public final class GotoNormalizer {
         return new ControlFlowGraph(cfg.programId(), cfg.sourceFile(), nodes, cfg.entry(),
                 cfg.exit(), successors);
     }
-
-    // --- Tarjan's strongly connected components (iterative implementation, deterministic) ---
 
     private static List<List<CfgNode>> stronglyConnectedComponents(ControlFlowGraph cfg,
             Set<CfgNode> allowed, List<CfgNode> order) {

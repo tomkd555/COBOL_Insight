@@ -250,7 +250,7 @@ export function useAnalysis(notify: Notify): Analysis {
         return null;
       }
 
-      // Stage 1: scan. Its project file is what every later read depends on.
+      // The scan stage comes first: its project file is what every later read depends on.
       stage(1, text.run.scan);
       try {
         const finished = await launch({

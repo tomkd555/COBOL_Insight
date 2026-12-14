@@ -219,8 +219,6 @@ public final class SqlStatementAnalyzer {
                 SqlStructureInspector.signals(statement, mangled, cursor, queryShaped), facts);
     }
 
-    // ---- degraded analysis ----
-
     /**
      * What a keyword scan can recover from a statement the grammar would not take: the kind, the
      * tables and how they are accessed, the cursor name and whatever the mangler already read.
@@ -234,8 +232,6 @@ public final class SqlStatementAnalyzer {
                 BLANKS.matcher(mangled.sql()).replaceAll(" ").trim());
         SqlStatementKind kind = kindOf(text);
         List<String> tables = tablesOf(mangled, text);
-        // The scan reads a statement in written order, so the table a DML statement writes is the
-        // first it names, and the one a FOR UPDATE cursor may update is the first of its query.
         int target = WRITES_ITS_FIRST_TABLE.contains(kind) && !tables.isEmpty() ? 0 : -1;
         String cursorTable = kind == SqlStatementKind.DECLARE_CURSOR && !tables.isEmpty()
                 && FOR_UPDATE.matcher(text).find() ? tables.get(0) : null;

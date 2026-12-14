@@ -74,8 +74,6 @@ final class IntervalAnalysis {
         return new IntervalAnalysis(model).solve(cfg);
     }
 
-    // ---- Collect PIC bounds and VALUE initial values from data item metadata ----
-
     private void collect(DataItem item) {
         String name = item.name().toUpperCase(Locale.ROOT);
         picBound(item).ifPresent(interval -> {
@@ -134,8 +132,6 @@ final class IntervalAnalysis {
         }
         return r;
     }
-
-    // ---- Worklist body (widening + narrowing) ----
 
     private Map<CfgNode, Map<String, ValueInterval>> solve(ControlFlowGraph cfg) {
         Map<CfgNode, LoopClause> loopClauses = loopClauses(cfg);
@@ -319,8 +315,6 @@ final class IntervalAnalysis {
         }
         return exits;
     }
-
-    // ---- Transfer function ----
 
     /**
      * The entry state of a node keeps a computed value as computed, so a rule that looks at the
@@ -555,8 +549,6 @@ final class IntervalAnalysis {
         }
     }
 
-    // ---- Operand resolution ----
-
     private ValueInterval sumOperands(String region, Map<String, ValueInterval> state) {
         ValueInterval sum = ValueInterval.point(0);
         boolean any = false;
@@ -620,8 +612,6 @@ final class IntervalAnalysis {
     private static boolean isDecimalLiteral(String token) {
         return token.trim().matches("[+-]?(?:\\d+\\.\\d+|\\.\\d+)");
     }
-
-    // ---- Pre-parsing loop clauses and detecting back edges (widening points) ----
 
     private Map<CfgNode, LoopClause> loopClauses(ControlFlowGraph cfg) {
         Map<CfgNode, LoopClause> map = new IdentityHashMap<>();
@@ -749,8 +739,6 @@ final class IntervalAnalysis {
         }
         return visited;
     }
-
-    // ---- Text manipulation (following DefUseAnalyzer's text approach) ----
 
     private static final Set<String> RESERVED = Set.of(
             // verbs

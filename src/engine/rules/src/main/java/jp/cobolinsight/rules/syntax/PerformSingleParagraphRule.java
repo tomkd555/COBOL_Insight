@@ -9,7 +9,6 @@ import jp.cobolinsight.core.semantic.ProcedureKind;
 import jp.cobolinsight.core.semantic.ProcedureMap;
 import jp.cobolinsight.core.semantic.ProcedureNames;
 import jp.cobolinsight.core.rule.Command;
-import jp.cobolinsight.core.rule.Needs;
 import jp.cobolinsight.core.rule.Rule;
 import jp.cobolinsight.core.rule.RuleCategory;
 import jp.cobolinsight.core.rule.RuleMeta;

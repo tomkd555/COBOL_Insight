@@ -309,8 +309,6 @@ final class SqlFactExtractor {
         return out.toString();
     }
 
-    // ---- one fact at a time ----
-
     /**
      * Every place the statement names a table, in source order. A {@code tableName} that qualifies
      * a column (as in {@code Z.SOKO_CD}) or a star ({@code J.*}) names a correlation, and so does a
@@ -991,8 +989,6 @@ final class SqlFactExtractor {
             return null;
         }
     }
-
-    // ---- shared ----
 
     /** The original data names of the host variables the text holds, in the order it writes them. */
     static List<String> hostVariableNames(MangledSql mangled, String text) {

@@ -95,6 +95,7 @@ export interface SaveRequest {
   editedFile: string;
   /** Manual codepage for the original (--codepage). */
   codepage?: string;
+  // aislop-ignore-next-line ai-slop/narrative-comment -- names the engine option the field maps to
   /** Copybook search paths used by the reparse verification (--copybook-path). */
   copybookPaths?: string[];
   /** The project file the recorded codepage is read from (--db). */

@@ -124,8 +124,6 @@ public final class EasytrieveSourceParser {
         return (dot <= 0 ? file : file.substring(0, dot)).toUpperCase(Locale.ROOT);
     }
 
-    // ---- the reader of one program ----
-
     private static final class FileBuilder {
         final String name;
         String organisation = "SEQUENTIAL";
@@ -346,8 +344,6 @@ public final class EasytrieveSourceParser {
             return activities.isEmpty() && words.size() >= 4 && isLocation(words.get(1))
                     && NUMBER.matcher(words.get(2)).matches() && FIELD_TYPES.contains(words.get(3));
         }
-
-        // ---- library ----
 
         private void readLibrary(StatementReader.Raw raw) {
             List<String> words = raw.words();
@@ -576,8 +572,6 @@ public final class EasytrieveSourceParser {
             currentFile.nextFree = Math.max(currentFile.nextFree, from.nextFree);
         }
 
-        // ---- activities ----
-
         private void openActivity(StatementReader.Raw raw) {
             closeProcedure();
             EasytrieveStatement header = statement(raw, 0);
@@ -714,8 +708,6 @@ public final class EasytrieveSourceParser {
                     raw.line(), raw.endLine(), at);
         }
 
-        // ---- macros ----
-
         private void expandMacro(StatementReader.Raw raw) {
             String macroName = raw.words().get(0).substring(1);
             SourcePosition at = new SourcePosition(raw.file(), raw.line(), 1,
@@ -814,8 +806,6 @@ public final class EasytrieveSourceParser {
             }
             return arguments;
         }
-
-        // ---- what the program does with each file ----
 
         private void usePrinter(List<String> words) {
             int at = words.indexOf("PRINTER");

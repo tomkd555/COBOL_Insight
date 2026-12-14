@@ -47,8 +47,10 @@ public final class ScanCommand implements Callable<Integer> {
             expansionPath = copyExpansionFile.toString().replace('\\', '/');
         }
         for (String warning : result.warnings()) {
+            // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
             System.err.println("警告: " + warning);
         }
+        // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
         System.out.println(result.summary()
                 .toJson(options.databaseFile.toString(), expansionPath));
         return result.summary().exitCode();

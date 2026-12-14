@@ -64,6 +64,7 @@ public final class FixCommand implements Callable<Integer> {
         List<Finding> combined = new ArrayList<>(result.analysisFindings());
         combined.addAll(outcome.reparseFindings());
         int exitCode = ExitCodes.fromFindings(combined);
+        // aislop-ignore-next-line ai-slop/console-leftover -- the CLI result is its stdout interface
         System.out.println(summaryJson(outcome, result, exitCode));
         return exitCode;
     }

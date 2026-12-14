@@ -133,6 +133,7 @@ public final class LintRunner {
         if (scope.isEmpty() || !s.programsByPath().isEmpty()) {
             return;
         }
+        // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
         System.err.println("警告: 対象範囲に COBOL プログラムがないため、"
                 + "プログラムとの照合を伴う検査は行いません。");
     }
@@ -140,6 +141,7 @@ public final class LintRunner {
     /** What the walk dropped or reinterpreted. {@code scan} prints the same list of its own. */
     static void reportWarnings(SourceSet s) {
         for (String warning : s.discoveryWarnings()) {
+            // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
             System.err.println("警告: " + warning);
         }
     }

@@ -198,8 +198,6 @@ final class GotoStructurer {
         return paraFirst.get(target);
     }
 
-    // ---- Building the partial CFG ----
-
     /** The partial CFG, its IF-conditioned GO TO nodes, and the procedure index of each node. */
     private record RegionCfg(ControlFlowGraph cfg, Set<CfgNode> condJumps,
             Map<CfgNode, Integer> procedureOf) {
@@ -435,8 +433,6 @@ final class GotoStructurer {
         return s instanceof SimpleStatement ss && ss.verb().equalsIgnoreCase("EXIT")
                 && !ss.text().toUpperCase(Locale.ROOT).contains("PROGRAM");
     }
-
-    // ---- Structural analysis (reducible CFG -> sequential/if/while) ----
 
     private final class Analysis {
 

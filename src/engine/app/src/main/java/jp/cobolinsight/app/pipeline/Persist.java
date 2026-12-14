@@ -280,6 +280,7 @@ public final class Persist implements Step {
                         + Paths.sha256(Files.readAllBytes(path)));
             } catch (IOException e) {
                 // Parse has already told the user the member could not be read.
+                continue;
             }
         }
         return digests.isEmpty() ? "" : ":" + String.join(",", digests);
@@ -305,8 +306,6 @@ public final class Persist implements Step {
     private List<Finding> findingsOf(SourceUnit unit) {
         return set.findingsOf(unit.relPath());
     }
-
-    // ---- SOURCE and the findings of the sources being rewritten ----
 
     private void writeSources(String root, List<SourceUnit> targets,
             Map<String, SourceRecord> existingByPath, Map<String, String> hashByRel) {
@@ -340,8 +339,6 @@ public final class Persist implements Step {
             }
         }
     }
-
-    // ---- PROGRAM, PARAGRAPH, PARAGRAPH_EDGE and COPY edges ----
 
     private void writeCobol(List<SourceUnit> targets) {
         // COPY resolution ignores case on Windows, so the file name lookup must too. The candidates
@@ -673,8 +670,6 @@ public final class Persist implements Step {
         }
     }
 
-    // ---- JCL and BMS ----
-
     private void writeJcl(List<SourceUnit> targets) {
         Map<String, Long> programIdByName = new HashMap<>();
         for (SourceUnit unit : set.unitsOf(AssetKind.COBOL)) {
@@ -974,8 +969,6 @@ public final class Persist implements Step {
         }
     }
 
-    // ---- the call graph layer ----
-
     /**
      * Wipes the graph layer (ids at or above {@link #GRAPH_ID_BASE}) and writes it again. Program
      * and job nodes reuse the NODE row whose id equals their SOURCE.id; every other node is
@@ -1127,6 +1120,7 @@ public final class Persist implements Step {
         for (Finding finding : findings) {
             Long sourceId = sourceIdOf(sourceIdByFile, finding.location().file());
             if (sourceId == null) {
+                // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
                 System.err.println("警告: linker finding の対象の原始プログラムを特定できないため保存しません: "
                         + finding.location().file() + " (" + finding.ruleId() + ")");
                 continue;
@@ -1145,8 +1139,6 @@ public final class Persist implements Step {
             return null;
         }
     }
-
-    // ---- shared ----
 
     /** NODE.type for an asset kind. The graph layer overwrites it where an asset is unanalysable. */
     private static String nodeTypeOf(AssetKind kind) {

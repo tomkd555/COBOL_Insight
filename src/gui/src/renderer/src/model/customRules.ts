@@ -210,7 +210,7 @@ function optionalChoices(value: unknown, options: readonly string[], asRead: boo
  * the form has no field for are carried across by its edits.
  */
 export function formEditable(rule: CustomRule): boolean {
-  const source = rule as unknown as Record<string, unknown>;
+  const source: Readonly<Record<string, unknown>> = { ...rule };
   const asRead = !fromForm.has(rule);
   if (
     typeof source["id"] !== "string" ||
@@ -309,7 +309,7 @@ export function serialise(defs: readonly CustomRule[]): string {
  * default".
  */
 export function pruned(rule: CustomRule): CustomRule {
-  const source = rule as unknown as Record<string, unknown>;
+  const source: Readonly<Record<string, unknown>> = { ...rule };
   const result: Record<string, unknown> = { id: source["id"], name: source["name"] };
   putText(result, "category", source["category"]);
   putText(result, "severity", source["severity"]);
@@ -321,6 +321,7 @@ export function pruned(rule: CustomRule): CustomRule {
   putText(result, "remedy", source["remedy"]);
   result["match"] = prunedMatch(source["match"]);
   copyOthers(result, source, KNOWN_MEMBERS);
+  // aislop-ignore-next-line ai-slop/double-type-assertion -- the object is built from unvalidated JSON members, so the type system cannot express CustomRule here
   return result as unknown as CustomRule;
 }
 

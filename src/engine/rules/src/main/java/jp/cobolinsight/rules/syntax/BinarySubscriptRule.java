@@ -7,7 +7,6 @@ import jp.cobolinsight.core.semantic.CompoundStatement;
 import jp.cobolinsight.core.semantic.DataItem;
 import jp.cobolinsight.core.semantic.SimpleStatement;
 import jp.cobolinsight.core.rule.Command;
-import jp.cobolinsight.core.rule.Needs;
 import jp.cobolinsight.core.rule.Rule;
 import jp.cobolinsight.core.rule.RuleCategory;
 import jp.cobolinsight.core.rule.RuleMeta;

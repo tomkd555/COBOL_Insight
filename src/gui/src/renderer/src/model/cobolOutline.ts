@@ -1,3 +1,4 @@
+// aislop-ignore-next-line ai-slop/narrative-comment -- module header states design constraints and a known limitation
 /**
  * The structure of one fixed-format COBOL source, read from its text (pure, independent of React and
  * of Monaco).

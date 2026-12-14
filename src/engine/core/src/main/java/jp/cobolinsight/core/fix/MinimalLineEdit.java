@@ -187,19 +187,18 @@ public final class MinimalLineEdit {
                 .onUnmappableCharacter(CodingErrorAction.REPORT);
         try {
             encoder.encode(CharBuffer.wrap(replacement));
-            return;
         } catch (CharacterCodingException e) {
-            // The exception carries no position for the unencodable character, so it is located below by checking one character at a time.
-        }
-        for (int i = 0; i < replacement.length(); i++) {
-            char c = replacement.charAt(i);
-            if (!encoder.canEncode(c)) {
-                throw new IllegalArgumentException("コードページ " + codePage.charsetName()
-                        + " で符号化できない文字が変更後の本文にあります: '" + c
-                        + "'（U+" + String.format("%04X", (int) c) + "）");
+            // The exception carries no position for the unencodable character, so it is located by checking one character at a time.
+            for (int i = 0; i < replacement.length(); i++) {
+                char c = replacement.charAt(i);
+                if (!encoder.canEncode(c)) {
+                    throw new IllegalArgumentException("コードページ " + codePage.charsetName()
+                            + " で符号化できない文字が変更後の本文にあります: '" + c
+                            + "'（U+" + String.format("%04X", (int) c) + "）");
+                }
             }
+            throw new IllegalArgumentException(
+                    "コードページ " + codePage.charsetName() + " で符号化できない文字が変更後の本文にあります");
         }
-        throw new IllegalArgumentException(
-                "コードページ " + codePage.charsetName() + " で符号化できない文字が変更後の本文にあります");
     }
 }

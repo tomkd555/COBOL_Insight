@@ -33,8 +33,6 @@ public final class PersistenceDao {
         this.connection = connection;
     }
 
-    // ---- SOURCE ----
-
     public void insertSource(SourceRecord source) {
         update("INSERT INTO SOURCE(id, root, path, codepage, content_hash, byte_size) "
                         + "VALUES (?,?,?,?,?,?)",
@@ -90,8 +88,6 @@ public final class PersistenceDao {
                 rs.getString("codepage"), rs.getString("content_hash"), rs.getLong("byte_size"));
     }
 
-    // ---- PROGRAM / PARAGRAPH ----
-
     public void insertProgram(ProgramRecord program) {
         update("INSERT INTO PROGRAM(id, source_id, program_id_name) VALUES (?,?,?)",
                 program.id(), program.sourceId(), program.programIdName());
@@ -119,8 +115,6 @@ public final class PersistenceDao {
                         rs.getInt("start_line"), rs.getInt("end_line")),
                 id);
     }
-
-    // ---- PARAGRAPH_EDGE ----
 
     public void insertParagraphEdge(ParagraphEdgeRecord edge) {
         update("INSERT INTO PARAGRAPH_EDGE(id, program_source_id, from_paragraph, to_paragraph, "
@@ -157,8 +151,6 @@ public final class PersistenceDao {
         return new ParagraphEdgeRecord(id, programSourceId, fromParagraph, to, toName, thru,
                 thruName, kind, lineOrNull, rs.getInt("seq"));
     }
-
-    // ---- NODE / CALL_EDGE ----
 
     public void insertNode(NodeRecord node) {
         update("INSERT INTO NODE(id, type, label) VALUES (?,?,?)", node.id(), node.type(), node.label());
@@ -270,8 +262,6 @@ public final class PersistenceDao {
                 lineOrNull, rs.getString("access"), rs.getString("attrs_json"));
     }
 
-    // ---- FINDING ----
-
     public void insertFinding(FindingRecord finding) {
         update("INSERT INTO FINDING(id, rule_id, level, source_id, start_line, start_col, message) "
                         + "VALUES (?,?,?,?,?,?,?)",
@@ -295,8 +285,6 @@ public final class PersistenceDao {
                 rs.getLong("source_id"), rs.getInt("start_line"), rs.getInt("start_col"),
                 rs.getString("message"));
     }
-
-    // ---- JCL_STEP / JCL_DD ----
 
     public void insertJclStep(JclStepRecord step) {
         update("INSERT INTO JCL_STEP(id, source_id, job_name, seq, step_name, exec_kind, target, "
@@ -344,8 +332,6 @@ public final class PersistenceDao {
                 },
                 stepId);
     }
-
-    // ---- SQL_STMT / SQL_TABLE_USE / SQL_COLUMN_USE ----
 
     public void insertSqlStatement(SqlStatementRecord statement) {
         update("INSERT INTO SQL_STMT(id, source_id, program_id, seq, kind, cursor_name, line, "
@@ -400,8 +386,6 @@ public final class PersistenceDao {
                 stmtId);
     }
 
-    // ---- LINE_MAP ----
-
     public void insertLineMap(LineMapRecord lineMap) {
         update("INSERT INTO LINE_MAP(id, cobol_source_id, cobol_line_start, cobol_line_end, gen_file, "
                         + "gen_line_start, gen_line_end, kind, note, anchor_id) "
@@ -436,8 +420,6 @@ public final class PersistenceDao {
                 rs.getString("note"), rs.getString("anchor_id"));
     }
 
-    // ---- Transaction ----
-
     /** Runs the given work as a single transaction, rolling back and rethrowing if a runtime exception occurs. */
     public void inTransaction(Runnable work) {
         try {
@@ -455,8 +437,6 @@ public final class PersistenceDao {
             throw new PersistenceException("transaction control failed", e);
         }
     }
-
-    // ---- JDBC helpers ----
 
     @FunctionalInterface
     private interface RowMapper<T> {

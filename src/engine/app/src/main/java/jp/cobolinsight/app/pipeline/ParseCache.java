@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -195,8 +194,6 @@ final class ParseCache {
         cache.load();
         return cache;
     }
-
-    // ---- what Parse and Semantic ask for and add ----
 
     /** The parse of a program, as {@link CobolParser} would give it, or null to parse it afresh. */
     ParseOutcome<CobolSemanticModel> cobol(SourceUnit unit) {
@@ -360,8 +357,6 @@ final class ParseCache {
         kept.put(unit.relPath(), new Entry(unit.relPath(), key, dependencies,
                 digestOf(dependencies), null, result));
     }
-
-    // ---- keys ----
 
     /** The asset's path, its bytes and the code page it is read in. */
     private String ownKey(SourceUnit unit) {
@@ -540,8 +535,6 @@ final class ParseCache {
             text.append(path).append(" -\n");
         }
     }
-
-    // ---- the file ----
 
     private void load() {
         if (!Files.isRegularFile(file)) {

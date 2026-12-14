@@ -393,8 +393,6 @@ final class DefUseAnalyzer {
         return new DefUse(defs, uses);
     }
 
-    // ---- Token extraction and text manipulation ----
-
     /** Variable names split into outside- and inside-parentheses. On the receiving side, outside = definition, inside (subscript / reference modification) = reference. */
     private record Segment(Set<String> outside, Set<String> inside) {
     }

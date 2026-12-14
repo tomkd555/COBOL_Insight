@@ -66,8 +66,6 @@ final class MiddlewareParse {
         }
     }
 
-    // ---- Easytrieve members ----
-
     void parseEasytrieve(SourceUnit unit, DecodedSource decoded) {
         EasytrieveProgram program;
         try {
@@ -153,8 +151,6 @@ final class MiddlewareParse {
         }
         return statements;
     }
-
-    // ---- Easytrieve in-stream under a JCL step ----
 
     /**
      * The jobs of one JCL file with every in-stream Easytrieve program read and written onto the
@@ -313,8 +309,6 @@ final class MiddlewareParse {
                 job.unresolvedSymbols(), job.outputStatements(), job.unresolvedOverrides(),
                 job.unresolvedReferbacks(), job.missingMembers(), job.position());
     }
-
-    // ---- IMS ----
 
     void parseDbd(SourceUnit unit, DecodedSource decoded) {
         try {

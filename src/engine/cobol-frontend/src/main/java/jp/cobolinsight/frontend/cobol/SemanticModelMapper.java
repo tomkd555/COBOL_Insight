@@ -137,8 +137,6 @@ final class SemanticModelMapper {
                 mapFileControl(program));
     }
 
-    // ---- FILE-CONTROL: SELECT ... ASSIGN, and how the file is opened ----
-
     /**
      * {@code ASSIGN TO UT-S-INFILE}, {@code ASSIGN TO 'INFILE'} and the plain name form, with the
      * {@code DYNAMIC}, {@code EXTERNAL} and {@code VARYING} the clause may carry before the name
@@ -253,8 +251,6 @@ final class SemanticModelMapper {
     private void addFileAccess(String fileName, FileAccess access) {
         fileAccesses.computeIfAbsent(fileName, k -> EnumSet.noneOf(FileAccess.class)).add(access);
     }
-
-    // ---- Data division ----
 
     private List<DataItem> mapDataDivision(ProgramNode program) {
         List<DataItem> items = new ArrayList<>();
@@ -381,8 +377,6 @@ final class SemanticModelMapper {
         return Optional.of(new ConditionName(condition.getName(), values,
                 positionOf(condition.getLocality())));
     }
-
-    // ---- Procedure division ----
 
     /**
      * Name of the procedure that holds the sentences written straight under the PROCEDURE
@@ -1094,8 +1088,6 @@ final class SemanticModelMapper {
         }
         return value;
     }
-
-    // ---- Helpers ----
 
     private SimpleStatement simple(String verb, Node node) {
         return simple(verb, node.getLocality());

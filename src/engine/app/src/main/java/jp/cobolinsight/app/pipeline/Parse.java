@@ -499,6 +499,7 @@ public final class Parse implements Step {
                 return Optional.of(override == null ? charsets.decode(path, bytes)
                         : charsets.decode(path, bytes, override));
             } catch (IOException | IllegalArgumentException e) {
+                // aislop-ignore-next-line ai-slop/console-leftover -- user-facing warning written to stderr by the CLI
                 System.err.println("警告: " + candidate + " を読み込めませんでした（"
                         + Failures.describe(e) + "）。このメンバーは展開しません。");
                 return Optional.empty();

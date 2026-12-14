@@ -32,7 +32,6 @@ import jp.cobolinsight.rules.SourceTextIndex;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
